@@ -84,13 +84,16 @@ function ensureButtonStyles(): void {
 
 export class PlayerToggleButton {
   private btn: HTMLButtonElement | null = null;
-  private onToggle: () => void;
+  private onOpenMenu: () => void;
+  private onQuickToggle: () => void;
   private active = false;
+  private menuOpen = false;
   private status: PlayerStatusKind = 'idle';
-  private tooltip = 'Русские субтитры (Alt+R)';
+  private tooltip = 'Babel Fish';
 
-  constructor(onToggle: () => void) {
-    this.onToggle = onToggle;
+  constructor(onOpenMenu: () => void, onQuickToggle: () => void) {
+    this.onOpenMenu = onOpenMenu;
+    this.onQuickToggle = onQuickToggle;
   }
 
   mount(playerEl: HTMLElement): void {
@@ -109,12 +112,18 @@ export class PlayerToggleButton {
     btn.id = BUTTON_ID;
     btn.type = 'button';
     btn.className = 'ytp-button';
-    btn.setAttribute('aria-label', 'Русские субтитры');
+    btn.setAttribute('aria-label', 'Babel Fish — настройки и субтитры');
+    btn.setAttribute('aria-haspopup', 'dialog');
     btn.innerHTML = `<span class="yt-ru-badge">RU</span>`;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.onToggle();
+      this.onOpenMenu();
+    });
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onQuickToggle();
     });
 
     const ccButton = controls.querySelector('.ytp-subtitles-button');
@@ -125,6 +134,11 @@ export class PlayerToggleButton {
     }
 
     this.btn = btn;
+    this.syncState();
+  }
+
+  setMenuOpen(open: boolean): void {
+    this.menuOpen = open;
     this.syncState();
   }
 
@@ -145,6 +159,7 @@ export class PlayerToggleButton {
     this.btn.dataset.active = String(this.active);
     this.btn.dataset.status = this.status;
     this.btn.setAttribute('aria-pressed', String(this.active));
-    this.btn.title = `${this.tooltip} (Alt+R)`;
+    this.btn.setAttribute('aria-expanded', String(this.menuOpen));
+    this.btn.title = `${this.tooltip} · ЛКМ: меню, ПКМ / Alt+R: вкл/выкл`;
   }
 }

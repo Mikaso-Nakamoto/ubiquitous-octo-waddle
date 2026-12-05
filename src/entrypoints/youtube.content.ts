@@ -12,9 +12,16 @@ import {
   mergeRawCuesIntoSentences,
 } from '../lib/sentence-merger';
 import { loadSettings, saveSettings, subscribeSettings } from '../lib/storage';
-import type { MergedCue, SubtitleChunk, VideoCaptionMeta } from '../types/captions';
+import type {
+  MergedCue,
+  SubtitleChunk,
+  VideoCaptionMeta,
+  VideoSummary,
+} from '../types/captions';
 import {
   BRIDGE_CHANNEL,
+  type GenerateSummaryResponse,
+  type HealthCheckResponse,
   type IsolatedToMainPayload,
   type MainToIsolatedMessage,
   type PlayerStatusKind,
@@ -26,6 +33,7 @@ import {
 import type { ExtensionSettings } from '../types/settings';
 import { SubtitleOverlay } from '../ui/overlay';
 import { PlayerToggleButton } from '../ui/player-button';
+import { PlayerSettingsMenu } from '../ui/player-menu';
 
 function getWatchVideoId(): string | null {
   if (location.pathname !== '/watch') return null;
@@ -67,7 +75,8 @@ export default defineContentScript({
 class YouTubeSubtitleController {
   private settings!: ExtensionSettings;
   private overlay = new SubtitleOverlay();
-  private playerBtn = new PlayerToggleButton(() => void this.toggleEnabled());
+  private playerBtn: PlayerToggleButton;
+  private playerMenu: PlayerSettingsMenu;
 
   private currentVideoId: string | null = null;
   private currentVideoTitle = '';
@@ -96,6 +105,66 @@ class YouTubeSubtitleController {
   private pendingYoutubeFallbackReqId: string | null = null;
   private pendingTranscriptReqId: string | null = null;
   private sessionSeq = 0;
+
+  constructor() {
+    this.playerBtn = new PlayerToggleButton(
+      () => this.playerMenu.toggle(),
+      () => void this.toggleEnabled(),
+    );
+
+    this.playerMenu = new PlayerSettingsMenu({
+      getSettings: () => this.settings,
+      updateSettings: async (patch) => {
+        const next = await saveSettings(patch);
+        this.handleSettingsChanged(next);
+        return next;
+      },
+      getStatus: () => this.getStatusSnapshot(),
+      seekTo: (timeSec) => {
+        if (this.videoEl && Number.isFinite(timeSec)) {
+          this.videoEl.currentTime = Math.max(0, timeSec);
+          if (this.videoEl.paused) {
+            void this.videoEl.play().catch(() => {});
+          }
+        }
+      },
+      testConnection: (settings) =>
+        sendRuntimeMessage<HealthCheckResponse>({
+          type: 'HEALTH_CHECK',
+          settings,
+        }),
+      getCachedSummary: (videoId, settings) =>
+        sendRuntimeMessage<VideoSummary | null>({
+          type: 'GET_CACHED_SUMMARY',
+          videoId,
+          settings,
+        }),
+      generateSummary: async (forceRefresh) => {
+        const transcript = await this.getTranscriptForSummary();
+        if (!transcript || transcript.cues.length === 0) {
+          return {
+            ok: false,
+            error: 'У этого видео не найдены английские субтитры для конспекта.',
+          };
+        }
+        return sendRuntimeMessage<GenerateSummaryResponse>({
+          type: 'GENERATE_SUMMARY',
+          videoId: transcript.videoId,
+          videoTitle: transcript.videoTitle,
+          channelName: transcript.channelName,
+          cues: transcript.cues,
+          settings: this.settings,
+          forceRefresh,
+        });
+      },
+      clearCache: async () => {
+        await sendRuntimeMessage({ type: 'CLEAR_CACHE' });
+      },
+      onOpenChange: (open) => {
+        this.playerBtn.setMenuOpen(open);
+      },
+    });
+  }
 
   async init(): Promise<void> {
     this.settings = await loadSettings();
@@ -222,6 +291,7 @@ class YouTubeSubtitleController {
     this.settings = next;
 
     this.overlay.setBgOpacity(next.bgOpacity);
+    this.playerMenu.syncFromState();
 
     const providerChanged =
       prev.provider !== next.provider ||
@@ -280,6 +350,7 @@ class YouTubeSubtitleController {
       this.detachVideoListeners();
       this.overlay.unmount();
       this.playerBtn.unmount();
+      this.playerMenu.unmount();
       this.playerEl = null;
       return;
     }
@@ -331,6 +402,7 @@ class YouTubeSubtitleController {
     this.overlay.setSubtitleText('');
     this.overlay.setStatusHint('');
     this.overlay.setNativeCaptionsHidden(false);
+    this.playerMenu.resetForNewVideo();
     this.stopRenderLoop();
   }
 
@@ -352,6 +424,7 @@ class YouTubeSubtitleController {
       this.overlay.setBgOpacity(this.settings.bgOpacity);
       this.overlay.setVisible(this.settings.enabled);
       this.playerBtn.mount(player);
+      this.playerMenu.mount(player);
 
       this.attachVideoListeners(video);
       this.syncPlayerButton();
@@ -711,6 +784,7 @@ class YouTubeSubtitleController {
         }
         this.translatedChunks.add(chunkIndex);
         this.renderCurrentSubtitle();
+        this.playerMenu.syncFromState();
       } else if (!response.aborted) {
         const nextFail = (this.failedChunks.get(chunkIndex) ?? 0) + 1;
         this.failedChunks.set(chunkIndex, nextFail);
@@ -880,5 +954,6 @@ class YouTubeSubtitleController {
   private syncPlayerButton(): void {
     const active = this.settings.enabled && this.status !== 'no_english_captions';
     this.playerBtn.update(active, this.status, this.statusMessage);
+    this.playerMenu.syncFromState();
   }
 }

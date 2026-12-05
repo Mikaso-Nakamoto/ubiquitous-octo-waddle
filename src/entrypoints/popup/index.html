@@ -7,60 +7,102 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <main class="app">
-      <!-- Top Zen-style header -->
-      <header class="header">
-        <div class="brand">
-          <img src="/icon/32.png" alt="Babel Fish" class="brand-icon" />
-          <div class="brand-meta">
-            <h1>Babel Fish</h1>
-            <span class="pill-muted">Alt+R</span>
-          </div>
-        </div>
-        <label class="switch" title="Включить или выключить субтитры (Alt+R)">
-          <input type="checkbox" id="toggle-enabled" />
-          <span class="slider"></span>
-        </label>
-      </header>
-
-      <!-- Firefox/Zen MV3 host permissions banner (only if missing) -->
-      <section id="perm-banner" class="banner hidden">
-        <div class="banner-text">
-          Разрешите Babel Fish доступ к YouTube и локальному серверу.
-        </div>
-        <button type="button" id="btn-grant-perms" class="btn btn-amber btn-sm">
-          Выдать доступ
-        </button>
-      </section>
-
-      <!-- Zen segmented tab switcher -->
-      <nav class="tabs" role="tablist">
+    <main class="zen-panel">
+      <!-- Top Zen-style 4-tile icon strip -->
+      <nav class="top-strip" aria-label="Быстрые действия">
         <button
           type="button"
-          id="tab-btn-subs"
-          class="tab active"
-          role="tab"
-          aria-selected="true"
+          id="nav-subs"
+          class="icon-tile active"
+          title="Субтитры"
+          aria-label="Субтитры"
         >
-          Субтитры
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <path d="M7 13h4M13 13h4M7 16h7" />
+          </svg>
         </button>
+
         <button
           type="button"
-          id="tab-btn-summary"
-          class="tab"
-          role="tab"
-          aria-selected="false"
+          id="nav-summary"
+          class="icon-tile"
+          title="AI-конспект видео"
+          aria-label="AI-конспект"
         >
-          Конспект
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z" />
+            <path d="M5 19h14" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          id="nav-engine"
+          class="icon-tile"
+          title="Настройки движка"
+          aria-label="Настройки движка"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <circle cx="9" cy="7" r="2" fill="currentColor" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <circle cx="15" cy="12" r="2" fill="currentColor" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+            <circle cx="11" cy="17" r="2" fill="currentColor" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          id="btn-clear-cache"
+          class="icon-tile"
+          title="Очистить кэш переводов и конспектов"
+          aria-label="Очистить кэш"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18" />
+            <path d="M8 6V4h8v2" />
+            <path d="M6 6l1 14h10l1-14" />
+          </svg>
         </button>
       </nav>
 
-      <!-- TAB 1: SUBTITLES -->
-      <div id="tab-subs" class="tab-panel">
-        <section class="tile">
-          <div class="row-between">
-            <label for="opacity-range" class="tile-title">Подложка субтитров</label>
-            <span id="opacity-value" class="mono">75%</span>
+      <!-- Firefox MV3 permissions banner (only shown if missing) -->
+      <section id="perm-banner" class="perm-row hidden">
+        <span>Нужен доступ к YouTube и localhost</span>
+        <button type="button" id="btn-grant-perms" class="mini-btn amber">
+          Выдать
+        </button>
+      </section>
+
+      <!-- VIEW 1: COMPACT HOME (SUBTITLES) -->
+      <section id="view-subs" class="view">
+        <div class="section-label">Babel Fish</div>
+
+        <!-- Hero Zen toggle row (mirrors Tracking Protection row) -->
+        <button
+          type="button"
+          id="hero-toggle"
+          class="hero-row"
+          title="Включить или выключить субтитры (Alt+R)"
+        >
+          <span id="hero-badge" class="hero-badge">
+            <img src="/icon/32.png" alt="" class="hero-icon" />
+          </span>
+          <span class="hero-text">
+            <span class="hero-title">Перевод субтитров</span>
+            <span id="hero-sub" class="hero-sub">Включено · Alt+R</span>
+          </span>
+        </button>
+
+        <div class="section-label">Настройки</div>
+
+        <!-- Compact opacity slider row -->
+        <div class="flat-row slider-row">
+          <div class="row-top">
+            <span class="row-label">Подложка</span>
+            <span id="opacity-value" class="row-meta">75%</span>
           </div>
           <input
             type="range"
@@ -70,169 +112,172 @@
             step="5"
             value="75"
           />
-          <div class="preview-stage">
-            <span id="opacity-preview" class="preview-cue">
-              Смысл без языкового барьера
-            </span>
-          </div>
-        </section>
+        </div>
 
-        <section class="tile">
-          <label for="provider-select" class="tile-title">Движок перевода</label>
-          <select id="provider-select" class="input">
-            <option value="google">Google Translate (бесплатно)</option>
-            <option value="lmstudio">LM Studio (127.0.0.1:1234)</option>
-            <option value="openai">OpenAI-совместимый API</option>
-            <option value="gemini">Google Gemini API</option>
-          </select>
+        <!-- Compact Engine summary row (opens Engine view on click) -->
+        <button type="button" id="open-engine-row" class="flat-row clickable">
+          <span class="row-label">Движок</span>
+          <span class="row-right">
+            <span id="engine-summary" class="row-meta">Google Translate</span>
+            <span class="chevron">›</span>
+          </span>
+        </button>
+      </section>
 
-          <div id="panel-lmstudio" class="provider-panel hidden">
-            <div class="field">
-              <label for="lms-url" class="sublabel">URL локального сервера</label>
-              <input
-                type="url"
-                id="lms-url"
-                class="input"
-                placeholder="http://127.0.0.1:1234/v1"
-              />
-            </div>
-            <div class="field">
-              <label for="lms-model" class="sublabel">
-                Модель <span class="muted">(auto — активная в LM Studio)</span>
-              </label>
-              <input
-                type="text"
-                id="lms-model"
-                class="input"
-                list="lms-models-list"
-                placeholder="auto"
-              />
-              <datalist id="lms-models-list"></datalist>
-            </div>
-            <p class="hint">
-              Для 8 ГБ VRAM: <code>hy-mt2-7b</code>, <code>gemma-4-e4b</code> (без
-              Thinking) или <code>T-lite-it-2.1</code>.
-            </p>
-          </div>
-
-          <div id="panel-openai" class="provider-panel hidden">
-            <div class="field">
-              <label for="oai-url" class="sublabel">Base URL</label>
-              <input
-                type="url"
-                id="oai-url"
-                class="input"
-                placeholder="https://api.openai.com/v1"
-              />
-            </div>
-            <div class="field">
-              <label for="oai-key" class="sublabel">API Key</label>
-              <input
-                type="password"
-                id="oai-key"
-                class="input"
-                placeholder="sk-..."
-                autocomplete="off"
-              />
-            </div>
-            <div class="field">
-              <label for="oai-model" class="sublabel">Модель</label>
-              <input
-                type="text"
-                id="oai-model"
-                class="input"
-                placeholder="gpt-4o-mini"
-              />
-            </div>
-          </div>
-
-          <div id="panel-gemini" class="provider-panel hidden">
-            <div class="field">
-              <label for="gem-key" class="sublabel">Gemini API Key</label>
-              <input
-                type="password"
-                id="gem-key"
-                class="input"
-                placeholder="AIza..."
-                autocomplete="off"
-              />
-            </div>
-            <div class="field">
-              <label for="gem-model" class="sublabel">Модель</label>
-              <input
-                type="text"
-                id="gem-model"
-                class="input"
-                placeholder="gemini-2.5-flash-lite"
-              />
-            </div>
-          </div>
-
-          <button type="button" id="btn-test" class="btn btn-soft">
-            Проверить соединение
-          </button>
-          <div id="test-result" class="notice hidden"></div>
-        </section>
-      </div>
-
-      <!-- TAB 2: AI SUMMARY -->
-      <div id="tab-summary" class="tab-panel hidden">
-        <section class="tile summary-header-tile">
-          <div class="video-info">
-            <div id="sum-video-title" class="video-title">
-              Откройте ролик YouTube
-            </div>
-            <div id="sum-video-meta" class="video-meta">
-              Конспект строится по субтитрам ролика через LLM
-            </div>
-          </div>
-          <div class="summary-actions">
-            <button type="button" id="btn-summarize" class="btn btn-amber">
-              Сделать конспект
-            </button>
+      <!-- VIEW 2: AI SUMMARY -->
+      <section id="view-summary" class="view hidden">
+        <div class="view-head">
+          <span class="section-label">Конспект</span>
+          <div class="head-actions">
             <button
               type="button"
               id="btn-copy-md"
-              class="btn btn-soft btn-icon hidden"
-              title="Скопировать конспект в Markdown"
+              class="mini-btn hidden"
+              title="Скопировать в Markdown"
             >
               MD
             </button>
+            <button
+              type="button"
+              id="btn-refresh-summary"
+              class="mini-btn hidden"
+              title="Пересоздать конспект"
+            >
+              ↻
+            </button>
           </div>
-        </section>
+        </div>
 
-        <div id="sum-error" class="notice err hidden"></div>
+        <div id="sum-video-title" class="sum-title">Откройте ролик YouTube</div>
 
-        <section id="sum-loading" class="tile sum-loading hidden">
-          <div class="shimmer-line w-85"></div>
-          <div class="shimmer-line w-65"></div>
-          <div class="shimmer-line w-90"></div>
-          <span class="loading-caption">Собираю конспект и таймкоды…</span>
-        </section>
+        <button type="button" id="btn-summarize" class="zen-btn amber">
+          Сделать конспект
+        </button>
+
+        <div id="sum-error" class="inline-notice err hidden"></div>
+
+        <div id="sum-loading" class="sum-loading hidden">
+          <div class="shimmer w-85"></div>
+          <div class="shimmer w-60"></div>
+          <span class="loading-text">Анализирую субтитры…</span>
+        </div>
 
         <div id="sum-result" class="sum-result hidden">
-          <section class="tile tldr-tile">
-            <div class="row-between">
-              <span class="tile-title">Главное</span>
-              <span id="sum-model-badge" class="pill-muted"></span>
-            </div>
-            <p id="sum-tldr" class="tldr-text"></p>
-          </section>
-
-          <section class="tile chapters-tile">
-            <div class="tile-title">Таймкоды</div>
-            <div id="sum-chapters" class="chapters-list"></div>
-          </section>
+          <p id="sum-tldr" class="tldr"></p>
+          <div id="sum-chapters" class="chapters"></div>
         </div>
-      </div>
+      </section>
 
-      <!-- Calm Zen footer -->
-      <footer class="footer">
-        <div id="tab-status" class="tab-status">
-          Откройте обычное видео YouTube
+      <!-- VIEW 3: ENGINE SETTINGS -->
+      <section id="view-engine" class="view hidden">
+        <div class="view-head">
+          <button type="button" id="btn-engine-back" class="back-btn">
+            ‹ Движок
+          </button>
         </div>
-        <button type="button" id="btn-clear-cache" class="link-btn">
-          Сброс кэша
+
+        <select id="provider-select" class="zen-input">
+          <option value="google">Google Translate (бесплатно)</option>
+          <option value="lmstudio">LM Studio (локально)</option>
+          <option value="openai">OpenAI-совместимый API</option>
+          <option value="gemini">Google Gemini API</option>
+        </select>
+
+        <div id="panel-lmstudio" class="engine-fields hidden">
+          <input
+            type="url"
+            id="lms-url"
+            class="zen-input"
+            placeholder="http://127.0.0.1:1234/v1"
+            title="URL локального сервера LM Studio"
+          />
+          <input
+            type="text"
+            id="lms-model"
+            class="zen-input"
+            list="lms-models-list"
+            placeholder="Модель (auto)"
+            title="Модель (auto — активная в LM Studio)"
+          />
+          <datalist id="lms-models-list"></datalist>
+        </div>
+
+        <div id="panel-openai" class="engine-fields hidden">
+          <input
+            type="url"
+            id="oai-url"
+            class="zen-input"
+            placeholder="https://api.openai.com/v1"
+          />
+          <input
+            type="password"
+            id="oai-key"
+            class="zen-input"
+            placeholder="API Key (sk-...)"
+            autocomplete="off"
+          />
+          <input
+            type="text"
+            id="oai-model"
+            class="zen-input"
+            placeholder="gpt-4o-mini"
+          />
+        </div>
+
+        <div id="panel-gemini" class="engine-fields hidden">
+          <input
+            type="password"
+            id="gem-key"
+            class="zen-input"
+            placeholder="Gemini API Key (AIza...)"
+            autocomplete="off"
+          />
+          <input
+            type="text"
+            id="gem-model"
+            class="zen-input"
+            placeholder="gemini-2.5-flash-lite"
+          />
+        </div>
+
+        <button type="button" id="btn-test" class="zen-btn">
+          Проверить соединение
+        </button>
+        <div id="test-result" class="inline-notice hidden"></div>
+      </section>
+
+      <!-- Bottom Zen action bar (mirrors [🔒 Безопасно] [📄] [•••]) -->
+      <footer class="bottom-bar">
+        <div id="status-pill" class="status-pill" title="">
+          <span id="status-dot" class="dot"></span>
+          <span id="tab-status" class="status-text">Готово</span>
+        </div>
+
+        <button
+          type="button"
+          id="bottom-summary-btn"
+          class="bottom-icon"
+          title="Конспект видео"
+          aria-label="Конспект видео"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2.5" />
+            <path d="M8 9h8M8 13h8M8 17h5" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          id="bottom-engine-btn"
+          class="bottom-icon"
+          title="Настройки движка"
+          aria-label="Настройки движка"
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="6" cy="12" r="1.5" />
+            <circle cx="12" cy="12" r="1.5" />
+            <circle cx="18" cy="12" r="1.5" />
+          </svg>
         </button>
       </footer>
     </main>

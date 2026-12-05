@@ -407,10 +407,23 @@ export default defineContentScript({
           if (findBestCapturedEnglish(videoId)) return;
         }
 
-        // If player had captions off and setOption alone didn't trigger network fetch, click CC button
+        // If player had captions off OR already on (e.g., extension reload / pre-enabled CC),
+        // force a clean toggle so YouTube issues a fresh authenticated /api/timedtext request.
         const ccBtn = player.querySelector<HTMLButtonElement>('.ytp-subtitles-button');
-        if (ccBtn && ccBtn.getAttribute('aria-pressed') !== 'true') {
-          ccBtn.click();
+        if (ccBtn) {
+          if (ccBtn.getAttribute('aria-pressed') === 'true') {
+            try {
+              player.setOption?.('captions', 'track', {});
+            } catch {
+              // Ignore
+            }
+            ccBtn.click();
+            await new Promise((r) => setTimeout(r, 120));
+            ccBtn.click();
+          } else {
+            ccBtn.click();
+          }
+
           try {
             player.setOption?.('captions', 'track', {
               languageCode: track.languageCode,

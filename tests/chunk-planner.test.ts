@@ -18,7 +18,7 @@ function makeCues(count: number, stepMs = 5000): MergedCue[] {
 
 describe('chunk-planner', () => {
   it('uses smaller chunks for local LM Studio than cloud providers', () => {
-    expect(getChunkSizeForProvider('lmstudio')).toBe(8);
+    expect(getChunkSizeForProvider('lmstudio')).toBe(5);
     expect(getChunkSizeForProvider('google')).toBe(12);
     expect(getChunkSizeForProvider('openai')).toBe(12);
   });

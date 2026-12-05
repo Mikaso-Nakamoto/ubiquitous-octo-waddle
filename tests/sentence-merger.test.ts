@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeCuesFingerprint,
   computeMaxRussianChars,
   mergeRawCuesIntoSentences,
 } from '../src/lib/sentence-merger';
@@ -74,8 +75,38 @@ describe('sentence-merger', () => {
     expect(merged).toHaveLength(3);
     // Clamped 40ms before next speaker (1200 - 40 = 1160)
     expect(merged[0].endMs).toBe(1160);
-    // Trailing silence allows full +350ms linger (5900 + 350 = 6250)
-    expect(merged[2].endMs).toBe(6250);
+    // Trailing silence allows full +320ms linger (5900 + 320 = 6220)
+    expect(merged[2].endMs).toBe(6220);
+  });
+
+  it('absorbs orphan 1-3 word sentence tails instead of stranding the last word on the next cue', () => {
+    const raw = [
+      {
+        startMs: 112000,
+        endMs: 115600,
+        text: 'that are used by millions of people every day in schools, at work, and at',
+      },
+      { startMs: 115600, endMs: 116100, text: 'home.' },
+      { startMs: 116100, endMs: 118500, text: 'Bridging the AI gap matters.' },
+    ];
+
+    const merged = mergeRawCuesIntoSentences(raw, { isManualTrack: true });
+    expect(merged).toHaveLength(2);
+    expect(merged[0].text).toBe(
+      'that are used by millions of people every day in schools, at work, and at home.',
+    );
+    expect(merged[1].text).toBe('Bridging the AI gap matters.');
+  });
+
+  it('produces distinct fingerprints when cue boundaries change', () => {
+    const fpA = computeCuesFingerprint([
+      { startMs: 0, text: 'Hello world.' },
+      { startMs: 2000, text: 'Second line.' },
+    ]);
+    const fpB = computeCuesFingerprint([
+      { startMs: 0, text: 'Hello world. Second line.' },
+    ]);
+    expect(fpA).not.toBe(fpB);
   });
 
   it('computes CPS reading-speed Russian char budget sensibly', () => {

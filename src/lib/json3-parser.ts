@@ -101,18 +101,18 @@ function splitEventSegments(
   );
 
   if (hasOffsets) {
-    // Build word tokens with accurate startMs
+    // Build word tokens with monotonically non-decreasing startMs
     const tokens: Array<{ text: string; startMs: number }> = [];
+    let lastOffsetMs = 0;
     for (const seg of segs) {
       const piece = cleanCaptionText(seg.utf8 ?? '');
       if (!piece) continue;
-      const offset =
-        typeof seg.tOffsetMs === 'number' && seg.tOffsetMs >= 0
-          ? Math.round(seg.tOffsetMs)
-          : 0;
+      if (typeof seg.tOffsetMs === 'number' && seg.tOffsetMs >= 0) {
+        lastOffsetMs = Math.max(lastOffsetMs, Math.round(seg.tOffsetMs));
+      }
       tokens.push({
         text: piece,
-        startMs: evStartMs + offset,
+        startMs: evStartMs + lastOffsetMs,
       });
     }
 

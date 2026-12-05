@@ -8,8 +8,10 @@ import {
 import {
   buildLlmSystemPrompt,
   buildLlmUserPrompt,
-  parseLlmTranslationJson,
+  buildSingleLineSystemPrompt,
+  buildSingleLineUserPrompt,
   TRANSLATION_JSON_SCHEMA,
+  translateLlmBatchWithRecovery,
   type ProviderHealthResult,
   type SummaryGenerationOutput,
   type TranslationBatchInput,
@@ -69,8 +71,6 @@ interface ChatCompletionsResponse {
   error?: { message?: string };
 }
 
-// Short-lived cache of detected active model per baseUrl so switching models in LM Studio
-// updates cache keys within seconds without hitting /v1/models on every chunk.
 const detectedModelCache = new Map<string, { model: string; fetchedAt: number }>();
 const MODEL_CACHE_TTL_MS = 8000;
 
@@ -145,11 +145,11 @@ export class LmStudioProvider implements TranslationProvider {
     }
   }
 
-  private async runChatJson(
+  private async runChat(
     model: string,
     systemPrompt: string,
     userPrompt: string,
-    jsonSchema: unknown,
+    jsonSchema: unknown | null,
     signal: AbortSignal,
     timeoutMs: number,
   ): Promise<string> {
@@ -161,13 +161,13 @@ export class LmStudioProvider implements TranslationProvider {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model,
-            temperature: 0.2,
+            temperature: 0.15,
             stream: false,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
             ],
-            ...(useSchema
+            ...(useSchema && jsonSchema
               ? {
                   response_format: {
                     type: 'json_schema',
@@ -200,7 +200,7 @@ export class LmStudioProvider implements TranslationProvider {
       }
     };
 
-    return callOnce(true);
+    return callOnce(Boolean(jsonSchema));
   }
 
   async translateBatch(
@@ -212,35 +212,32 @@ export class LmStudioProvider implements TranslationProvider {
     }
 
     const model = await this.resolveModel(signal);
-    const expectedIds = input.items.map((i) => i.id);
     const sys = buildLlmSystemPrompt();
-    const usr = buildLlmUserPrompt(input);
 
-    try {
-      const content = await this.runChatJson(
-        model,
-        sys,
-        usr,
-        TRANSLATION_JSON_SCHEMA,
-        signal,
-        60000,
-      );
-      const translations = parseLlmTranslationJson(content, expectedIds);
-      return { translations, resolvedModel: model };
-    } catch (firstErr) {
-      if (signal.aborted) throw firstErr;
-      // Retry once with plain prompt if strict schema or parsing failed
-      const retryContent = await this.runChatJson(
-        model,
-        sys,
-        usr,
-        null,
-        signal,
-        60000,
-      );
-      const translations = parseLlmTranslationJson(retryContent, expectedIds);
-      return { translations, resolvedModel: model };
-    }
+    const translations = await translateLlmBatchWithRecovery(
+      input,
+      signal,
+      (batch) =>
+        this.runChat(
+          model,
+          sys,
+          buildLlmUserPrompt(batch),
+          TRANSLATION_JSON_SCHEMA,
+          signal,
+          60000,
+        ),
+      (item) =>
+        this.runChat(
+          model,
+          buildSingleLineSystemPrompt(),
+          buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
+          null,
+          signal,
+          45000,
+        ),
+    );
+
+    return { translations, resolvedModel: model };
   }
 
   async summarizeTranscript(
@@ -255,7 +252,7 @@ export class LmStudioProvider implements TranslationProvider {
       input.transcript,
     );
 
-    const content = await this.runChatJson(
+    const content = await this.runChat(
       model,
       sys,
       usr,

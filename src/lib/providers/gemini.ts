@@ -7,8 +7,10 @@ import {
 import {
   buildLlmSystemPrompt,
   buildLlmUserPrompt,
-  parseLlmTranslationJson,
+  buildSingleLineSystemPrompt,
+  buildSingleLineUserPrompt,
   ProviderRateLimitError,
+  translateLlmBatchWithRecovery,
   type ProviderHealthResult,
   type SummaryGenerationOutput,
   type TranslationBatchInput,
@@ -44,6 +46,7 @@ export class GeminiProvider implements TranslationProvider {
   private async runGenerate(
     systemPrompt: string,
     userPrompt: string,
+    jsonMode: boolean,
     signal: AbortSignal,
   ): Promise<string> {
     if (!this.apiKey) {
@@ -64,8 +67,8 @@ export class GeminiProvider implements TranslationProvider {
           },
         ],
         generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
+          temperature: 0.15,
+          ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
         },
       }),
       signal,
@@ -96,13 +99,20 @@ export class GeminiProvider implements TranslationProvider {
       return { translations: {} };
     }
 
-    const expectedIds = input.items.map((i) => i.id);
-    const text = await this.runGenerate(
-      buildLlmSystemPrompt(),
-      buildLlmUserPrompt(input),
+    const sys = buildLlmSystemPrompt();
+    const translations = await translateLlmBatchWithRecovery(
+      input,
       signal,
+      (batch) => this.runGenerate(sys, buildLlmUserPrompt(batch), true, signal),
+      (item) =>
+        this.runGenerate(
+          buildSingleLineSystemPrompt(),
+          buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
+          false,
+          signal,
+        ),
     );
-    const translations = parseLlmTranslationJson(text, expectedIds);
+
     return { translations, resolvedModel: this.model };
   }
 
@@ -113,6 +123,7 @@ export class GeminiProvider implements TranslationProvider {
     const text = await this.runGenerate(
       buildSummarySystemPrompt(),
       buildSummaryUserPrompt(input.videoTitle, input.channelName, input.transcript),
+      true,
       signal,
     );
     const parsed = parseSummaryJson(text);

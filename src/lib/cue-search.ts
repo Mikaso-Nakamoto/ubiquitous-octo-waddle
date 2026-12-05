@@ -42,13 +42,13 @@ export function findActiveCue(cues: MergedCue[], timeMs: number): MergedCue | nu
 export function getActiveSubtitleSegment(
   cue: MergedCue,
   timeMs: number,
-  maxSingleScreenChars = 118,
+  maxSingleScreenChars = 92,
 ): ActiveSubtitleDisplay | null {
   const text = cue.translatedText?.trim();
   if (!text) return null;
 
   const durationMs = cue.endMs - cue.startMs;
-  if (text.length <= maxSingleScreenChars || durationMs < 2600) {
+  if (text.length <= maxSingleScreenChars || durationMs < 2400) {
     return { cueId: cue.id, subIndex: 0, text };
   }
 

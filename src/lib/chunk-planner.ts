@@ -4,8 +4,8 @@ import type { ProviderId } from '../types/settings';
 export function getChunkSizeForProvider(provider: ProviderId): number {
   switch (provider) {
     case 'lmstudio':
-      // Smaller chunks keep time-to-first-subtitle fast on local 8GB VRAM GPUs
-      return 8;
+      // Compact 5-cue chunks maximize ID-alignment reliability on 7B local models & cut latency
+      return 5;
     case 'openai':
     case 'gemini':
       return 12;

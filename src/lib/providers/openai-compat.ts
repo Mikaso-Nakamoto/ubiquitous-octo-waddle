@@ -7,8 +7,10 @@ import {
 import {
   buildLlmSystemPrompt,
   buildLlmUserPrompt,
-  parseLlmTranslationJson,
+  buildSingleLineSystemPrompt,
+  buildSingleLineUserPrompt,
   ProviderRateLimitError,
+  translateLlmBatchWithRecovery,
   type ProviderHealthResult,
   type SummaryGenerationOutput,
   type TranslationBatchInput,
@@ -61,7 +63,7 @@ export class OpenAiCompatProvider implements TranslationProvider {
       headers: this.headers(),
       body: JSON.stringify({
         model: this.model,
-        temperature: 0.2,
+        temperature: 0.15,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -101,20 +103,21 @@ export class OpenAiCompatProvider implements TranslationProvider {
       return { translations: {} };
     }
 
-    const expectedIds = input.items.map((i) => i.id);
     const sys = buildLlmSystemPrompt();
-    const usr = buildLlmUserPrompt(input);
+    const translations = await translateLlmBatchWithRecovery(
+      input,
+      signal,
+      (batch) => this.runChat(sys, buildLlmUserPrompt(batch), true, signal),
+      (item) =>
+        this.runChat(
+          buildSingleLineSystemPrompt(),
+          buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
+          false,
+          signal,
+        ),
+    );
 
-    try {
-      const content = await this.runChat(sys, usr, true, signal);
-      const translations = parseLlmTranslationJson(content, expectedIds);
-      return { translations, resolvedModel: this.model };
-    } catch (err) {
-      if (signal.aborted || err instanceof ProviderRateLimitError) throw err;
-      const retry = await this.runChat(sys, usr, false, signal);
-      const translations = parseLlmTranslationJson(retry, expectedIds);
-      return { translations, resolvedModel: this.model };
-    }
+    return { translations, resolvedModel: this.model };
   }
 
   async summarizeTranscript(

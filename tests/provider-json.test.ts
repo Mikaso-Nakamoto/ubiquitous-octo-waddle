@@ -3,7 +3,10 @@ import {
   buildMarkedBatch,
   parseMarkedBatch,
 } from '../src/lib/providers/google-translate';
-import { parseLlmTranslationJson } from '../src/lib/providers/types';
+import {
+  parseLlmTranslationJson,
+  translateLlmBatchWithRecovery,
+} from '../src/lib/providers/types';
 
 describe('provider JSON and batch parsers', () => {
   it('parses strict JSON schema response from LM Studio / OpenAI / Gemini', () => {
@@ -57,6 +60,70 @@ Let me translate these two lines naturally.
 
   it('throws on non-JSON garbage', () => {
     expect(() => parseLlmTranslationJson('Sorry, cannot help.', [0])).toThrow();
+  });
+
+  it('recovers via recursive split when an LLM drops an item in a batch (prevents blank gaps & ID shifts)', async () => {
+    const controller = new AbortController();
+    const calls: number[][] = [];
+
+    const translations = await translateLlmBatchWithRecovery(
+      {
+        videoTitle: 'AI Fluency',
+        items: [
+          { id: 10, text: 'Line ten' },
+          { id: 11, text: 'Line eleven' },
+          { id: 12, text: 'Line twelve' },
+          { id: 13, text: 'Line thirteen' },
+        ],
+        previousContext: [],
+      },
+      controller.signal,
+      async (batch) => {
+        calls.push(batch.items.map((i) => i.id));
+        // Simulate 7B model dropping id 11 on the 4-item batch
+        if (batch.items.length === 4) {
+          return JSON.stringify({
+            translations: [
+              { id: 10, ru: 'Строка 10' },
+              { id: 12, ru: 'Строка 12' },
+              { id: 13, ru: 'Строка 13' },
+            ],
+          });
+        }
+        return JSON.stringify({
+          translations: batch.items.map((it) => ({ id: it.id, ru: `RU:${it.id}` })),
+        });
+      },
+      async (item) => `PLAIN:${item.id}`,
+    );
+
+    expect(calls).toEqual([
+      [10, 11, 12, 13],
+      [10, 11],
+      [12, 13],
+    ]);
+    expect(translations).toEqual({
+      10: 'RU:10',
+      11: 'RU:11',
+      12: 'RU:12',
+      13: 'RU:13',
+    });
+  });
+
+  it('falls back to plain text on single-item JSON failure', async () => {
+    const controller = new AbortController();
+    const translations = await translateLlmBatchWithRecovery(
+      {
+        videoTitle: 'Demo',
+        items: [{ id: 7, text: 'Used by millions.' }],
+        previousContext: [],
+      },
+      controller.signal,
+      async () => 'NOT JSON AT ALL',
+      async () => '<|channel>thought\nok<channel|>«Используется миллионами.»',
+    );
+
+    expect(translations).toEqual({ 7: 'Используется миллионами.' });
   });
 
   it('builds and parses Google Translate marked batches even with inserted spaces', () => {

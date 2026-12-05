@@ -11,14 +11,24 @@ export interface MergeOptions {
   softBreakMinChars?: number;
   /** Extra linger ms allowed for short cues (<1.6s) ONLY into trailing silence */
   maxSilenceLingerMs?: number;
+  /** Manual YouTube caption tracks already have clean timing; merge more conservatively */
+  isManualTrack?: boolean;
 }
 
-const DEFAULT_MERGE_OPTIONS: Required<MergeOptions> = {
-  maxChars: 92,
-  maxDurationMs: 4400,
-  maxGapMs: 580,
-  softBreakMinChars: 58,
-  maxSilenceLingerMs: 350,
+const DEFAULT_ASR_OPTIONS: Required<Omit<MergeOptions, 'isManualTrack'>> = {
+  maxChars: 88,
+  maxDurationMs: 3800,
+  maxGapMs: 520,
+  softBreakMinChars: 56,
+  maxSilenceLingerMs: 320,
+};
+
+const DEFAULT_MANUAL_OPTIONS: Required<Omit<MergeOptions, 'isManualTrack'>> = {
+  maxChars: 84,
+  maxDurationMs: 3600,
+  maxGapMs: 420,
+  softBreakMinChars: 54,
+  maxSilenceLingerMs: 280,
 };
 
 const ABBREVIATION_END =
@@ -29,11 +39,36 @@ const SOFT_BREAK_END = /[,;:—–-]["')\]»”]*$/;
 
 /**
  * Computes comfortable Russian reading-speed character budget (~19 CPS Netflix/TED standard)
- * for a subtitle cue of `durationMs` so LLM translations stay readable at 1x without lagging.
+ * for a subtitle cue of `durationMs`.
  */
 export function computeMaxRussianChars(durationMs: number): number {
   const sec = Math.max(0.8, durationMs / 1000);
   return Math.min(92, Math.max(28, Math.round(sec * 19)));
+}
+
+/**
+ * Computes a short deterministic fingerprint for a cue timeline (count + timestamps + text)
+ * so cached translations can never misalign after parser/segmentation updates.
+ */
+export function computeCuesFingerprint(cues: ReadonlyArray<Pick<MergedCue, 'startMs' | 'text'>>): string {
+  let hash = 2166136261;
+  const mix = (str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+  };
+
+  mix(`n=${cues.length}`);
+  const step = Math.max(1, Math.floor(cues.length / 24));
+  for (let i = 0; i < cues.length; i += step) {
+    mix(`|${i}:${Math.round(cues[i].startMs / 100)}:${cues[i].text.slice(0, 24)}`);
+  }
+  if (cues.length > 0) {
+    const last = cues[cues.length - 1];
+    mix(`|last:${Math.round(last.startMs / 100)}:${last.text.slice(-24)}`);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 /**
@@ -76,8 +111,21 @@ function endsWithSentenceBoundary(text: string): boolean {
 }
 
 /**
+ * Detects a short 1-3 word sentence-closing tail (like "home." or "every day.")
+ * that should be absorbed into the preceding incomplete sentence instead of
+ * starting the next subtitle with the last word of the previous sentence.
+ */
+function isShortSentenceClosingTail(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 26) return false;
+  if (!endsWithSentenceBoundary(trimmed)) return false;
+  const wordCount = trimmed.split(/\s+/).length;
+  return wordCount <= 3;
+}
+
+/**
  * Merges fragmented raw YouTube captions into crisp, atomic, speaker-aligned sentences
- * with accurate start/end timestamps and silence-only linger cap.
+ * with accurate start/end timestamps, orphan-tail absorption, and silence-only linger cap.
  */
 export function mergeRawCuesIntoSentences(
   rawCues: RawCaptionCue[],
@@ -85,7 +133,15 @@ export function mergeRawCuesIntoSentences(
 ): MergedCue[] {
   if (rawCues.length === 0) return [];
 
-  const opts = { ...DEFAULT_MERGE_OPTIONS, ...options };
+  const base = options.isManualTrack ? DEFAULT_MANUAL_OPTIONS : DEFAULT_ASR_OPTIONS;
+  const opts = {
+    maxChars: options.maxChars ?? base.maxChars,
+    maxDurationMs: options.maxDurationMs ?? base.maxDurationMs,
+    maxGapMs: options.maxGapMs ?? base.maxGapMs,
+    softBreakMinChars: options.softBreakMinChars ?? base.softBreakMinChars,
+    maxSilenceLingerMs: options.maxSilenceLingerMs ?? base.maxSilenceLingerMs,
+  };
+
   const merged: MergedCue[] = [];
 
   let accStartMs = rawCues[0].startMs;
@@ -110,13 +166,27 @@ export function mergeRawCuesIntoSentences(
     const candidateText = appendWithoutOverlap(accText, cue.text);
     const candidateDurationMs = cue.endMs - accStartMs;
 
+    const accEndsSentence = endsWithSentenceBoundary(accText);
+    const speakerMarker = /^(?:>>|- |— )/.test(cue.text);
+
+    // Absorb orphan 1-3 word sentence tails (e.g. "home.") into the incomplete previous sentence
+    // so the next subtitle never starts with the last word of the previous sentence.
+    const absorbOrphanTail =
+      !accEndsSentence &&
+      !speakerMarker &&
+      gapMs < opts.maxGapMs &&
+      isShortSentenceClosingTail(cue.text) &&
+      candidateDurationMs <= opts.maxDurationMs + 1300 &&
+      candidateText.length <= opts.maxChars + 26;
+
     const shouldSplitBefore =
-      endsWithSentenceBoundary(accText) ||
+      accEndsSentence ||
+      speakerMarker ||
       gapMs >= opts.maxGapMs ||
-      candidateText.length > opts.maxChars ||
-      candidateDurationMs > opts.maxDurationMs ||
-      (accText.length >= opts.softBreakMinChars && SOFT_BREAK_END.test(accText)) ||
-      /^(?:>>|- |— )/.test(cue.text);
+      (!absorbOrphanTail &&
+        (candidateText.length > opts.maxChars ||
+          candidateDurationMs > opts.maxDurationMs ||
+          (accText.length >= opts.softBreakMinChars && SOFT_BREAK_END.test(accText))));
 
     if (shouldSplitBefore) {
       flush();
@@ -144,7 +214,6 @@ export function mergeRawCuesIntoSentences(
     if (dur < 1600 && opts.maxSilenceLingerMs > 0) {
       const targetEnd = curr.endMs + opts.maxSilenceLingerMs;
       if (next) {
-        // Strictly stop 40ms before the next speaker starts
         const maxSafeEnd = next.startMs - 40;
         if (maxSafeEnd > curr.endMs) {
           curr.endMs = Math.min(targetEnd, maxSafeEnd);

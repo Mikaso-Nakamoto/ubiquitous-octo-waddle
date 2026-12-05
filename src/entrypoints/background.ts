@@ -221,8 +221,17 @@ async function handleTranslateChunk(
       modelKey,
     );
 
+    const expectedIds = req.items.map((it) => it.id);
+    const hasAllIds = (map: Record<number, string> | null): boolean =>
+      Boolean(
+        map &&
+          expectedIds.every(
+            (id) => typeof map[id] === 'string' && map[id].trim().length > 0,
+          ),
+      );
+
     const cached = await getCachedChunk(cacheKey, req.chunkIndex);
-    if (cached && Object.keys(cached).length > 0) {
+    if (cached && hasAllIds(cached)) {
       return {
         ok: true,
         translations: cached,
@@ -255,7 +264,9 @@ async function handleTranslateChunk(
       finalModelKey,
     );
 
-    await putCachedChunk(finalCacheKey, req.videoId, req.chunkIndex, out.translations);
+    if (hasAllIds(out.translations)) {
+      await putCachedChunk(finalCacheKey, req.videoId, req.chunkIndex, out.translations);
+    }
 
     return {
       ok: true,

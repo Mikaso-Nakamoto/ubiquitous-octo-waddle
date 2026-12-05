@@ -3,7 +3,7 @@ import type { SummaryChapter } from '../../types/captions';
 export interface TranslationItem {
   id: number;
   text: string;
-  /** Target Russian character budget (~19 CPS reading speed) */
+  /** Optional target Russian character budget (~19 CPS) */
   maxChars?: number;
 }
 
@@ -81,12 +81,11 @@ export function buildLlmSystemPrompt(): string {
   return [
     'You are a professional English-to-Russian YouTube subtitle translator.',
     'Rules:',
-    '1. Translate each English subtitle segment into natural, idiomatic, concise Russian suitable for real-time on-screen reading.',
-    '2. Reading speed (isochrony): aim to stay near each item\'s "maxChars" budget by trimming English filler words ("you know", "actually", "kind of", stutters) while preserving 100% of the factual meaning.',
+    '1. Translate each English subtitle segment independently into natural, concise Russian close in length to the English original for fast on-screen reading.',
+    '2. CRITICAL TIMING RULE: Keep STRICT 1-to-1 alignment between each numeric "id" and its own "en" text. NEVER move words between different IDs, NEVER merge two items, and NEVER skip an ID.',
     '3. Use the Video title and Channel name to fix obvious speech-recognition typos in brand/product/person names (e.g., "Enthropic" -> "Anthropic").',
     '4. Keep established IT/AI/brand terms natural in Russian (API, LLM, Claude, Docker, React, prompt).',
-    '5. Preserve the exact numeric "id" for every item. Never merge, skip, or reorder items.',
-    '6. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. No commentary.',
+    '5. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. Every input id must appear exactly once.',
   ].join('\n');
 }
 
@@ -100,38 +99,66 @@ export function buildLlmUserPrompt(input: TranslationBatchInput): string {
   }
   if (input.previousContext.length > 0) {
     parts.push(
-      'Previous translated lines (context only, do NOT include in output):',
+      'Previous lines (context only, do NOT include in output):',
     );
-    for (const line of input.previousContext.slice(-3)) {
+    for (const line of input.previousContext.slice(-2)) {
       parts.push(`- ${line}`);
     }
   }
-  parts.push('Translate these items to Russian:');
   parts.push(
-    JSON.stringify(
-      input.items.map((item) =>
-        item.maxChars
-          ? { id: item.id, text: item.text, maxChars: item.maxChars }
-          : { id: item.id, text: item.text },
-      ),
-    ),
+    `Translate ALL ${input.items.length} items below to Russian, preserving exact "id" values:`,
+  );
+  parts.push(
+    JSON.stringify(input.items.map((item) => ({ id: item.id, en: item.text }))),
   );
   return parts.join('\n');
 }
 
+export function buildSingleLineSystemPrompt(): string {
+  return 'Translate the given English YouTube subtitle line into natural, concise Russian. Output ONLY the Russian translation text, with no quotes, no numbering, and no explanations.';
+}
+
+export function buildSingleLineUserPrompt(
+  text: string,
+  videoTitle: string,
+  channelName?: string,
+): string {
+  const ctx: string[] = [];
+  if (videoTitle.trim()) ctx.push(`Video: ${videoTitle.trim()}`);
+  if (channelName?.trim()) ctx.push(`Channel: ${channelName.trim()}`);
+  return ctx.length > 0 ? `${ctx.join(' | ')}\n\n${text}` : text;
+}
+
+export function stripReasoningTags(rawText: string): string {
+  return rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<\|channel>thought[\s\S]*?<channel\|>/gi, '')
+    .trim();
+}
+
+export function hasAllExpectedTranslations(
+  translations: Record<number, string>,
+  expectedIds: number[],
+): boolean {
+  for (const id of expectedIds) {
+    const val = translations[id];
+    if (typeof val !== 'string' || !val.trim()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Resiliently extracts `{ id -> ru }` translations from an LLM text response.
- * Handles reasoning `<think>...</think>` and `<|channel>thought...<channel|>` blocks,
- * markdown code fences, `{"translations": [...]}` objects, raw arrays, or `{"0": "..."}` maps.
+ * Guards against ID shifting by rejecting positional fallback whenever array length
+ * does not match `expectedIds.length`.
  */
 export function parseLlmTranslationJson(
   rawText: string,
   expectedIds: number[],
 ): Record<number, string> {
-  let cleaned = rawText
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<\|channel>thought[\s\S]*?<channel\|>/gi, '')
-    .trim();
+  let cleaned = stripReasoningTags(rawText);
 
   const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
   if (fenceMatch) {
@@ -147,6 +174,7 @@ export function parseLlmTranslationJson(
   const result: Record<number, string> = {};
 
   const consumeArray = (arr: unknown[]) => {
+    const allowPositionalFallback = arr.length === expectedIds.length;
     for (let i = 0; i < arr.length; i++) {
       const entry = arr[i];
       if (!entry || typeof entry !== 'object') continue;
@@ -157,7 +185,9 @@ export function parseLlmTranslationJson(
           ? rawId
           : typeof rawId === 'string' && /^\d+$/.test(rawId)
             ? Number(rawId)
-            : expectedIds[i];
+            : allowPositionalFallback
+              ? expectedIds[i]
+              : undefined;
       const text =
         typeof obj.ru === 'string'
           ? obj.ru
@@ -202,6 +232,70 @@ export function parseLlmTranslationJson(
   }
 
   return result;
+}
+
+/**
+ * Guarantees complete 1-to-1 ID alignment for LLM translation batches:
+ * 1. Tries full batch JSON call.
+ * 2. If any IDs are missing/shifted or JSON fails, recursively splits the batch in half
+ *    so small local models cannot silently drop cues or slide timestamps.
+ * 3. For single-item recovery, falls back to plain-text translation.
+ */
+export async function translateLlmBatchWithRecovery(
+  input: TranslationBatchInput,
+  signal: AbortSignal,
+  callBatchJson: (batch: TranslationBatchInput) => Promise<string>,
+  callSinglePlain: (item: TranslationItem) => Promise<string>,
+): Promise<Record<number, string>> {
+  if (input.items.length === 0) return {};
+
+  const expectedIds = input.items.map((i) => i.id);
+
+  try {
+    const raw = await callBatchJson(input);
+    const parsed = parseLlmTranslationJson(raw, expectedIds);
+    if (hasAllExpectedTranslations(parsed, expectedIds)) {
+      return parsed;
+    }
+
+    // If only a subset is missing on a multi-item batch AND we didn't suffer an ID shift
+    // (i.e. array length matched or most items matched), still recover cleanly via split
+    // so shifted IDs are discarded rather than kept at the wrong timestamps!
+  } catch (err) {
+    if (signal.aborted || err instanceof ProviderRateLimitError) {
+      throw err;
+    }
+  }
+
+  // Recursive split eliminates off-by-one shifts and blank cues on small models
+  if (input.items.length > 1) {
+    const mid = Math.ceil(input.items.length / 2);
+    const left = await translateLlmBatchWithRecovery(
+      { ...input, items: input.items.slice(0, mid) },
+      signal,
+      callBatchJson,
+      callSinglePlain,
+    );
+    const right = await translateLlmBatchWithRecovery(
+      { ...input, items: input.items.slice(mid) },
+      signal,
+      callBatchJson,
+      callSinglePlain,
+    );
+    return { ...left, ...right };
+  }
+
+  // Single item plain-text fallback — impossible to shift IDs or leave blank
+  const only = input.items[0];
+  const plainRaw = await callSinglePlain(only);
+  const cleaned = stripReasoningTags(plainRaw)
+    .replace(/^["«„']+|["»“']+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return {
+    [only.id]: cleaned || only.text,
+  };
 }
 
 function tryParseJsonFragment(text: string): unknown {

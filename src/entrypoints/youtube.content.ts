@@ -7,6 +7,7 @@ import {
 import { findActiveCue, getActiveSubtitleSegment } from '../lib/cue-search';
 import { parseTimedTextPayload } from '../lib/json3-parser';
 import {
+  computeCuesFingerprint,
   computeMaxRussianChars,
   mergeRawCuesIntoSentences,
 } from '../lib/sentence-merger';
@@ -518,12 +519,15 @@ class YouTubeSubtitleController {
 
     this.capturedEnglishUrl = msg.url;
     this.capturedTrackKind = msg.kind;
-    this.trackKey = `${msg.lang}:${msg.kind || 'manual'}`;
 
-    const merged = mergeRawCuesIntoSentences(rawCues);
+    const merged = mergeRawCuesIntoSentences(rawCues, {
+      isManualTrack: msg.kind !== 'asr',
+    });
     if (merged.length === 0) return;
 
     this.cues = merged;
+    const fp = computeCuesFingerprint(merged);
+    this.trackKey = `${msg.lang}:${msg.kind || 'manual'}:v2:${fp}`;
     void this.rebindChunksForCurrentProvider();
   }
 
@@ -547,8 +551,10 @@ class YouTubeSubtitleController {
 
     if (this.cues.length > 0) return;
 
-    this.trackKey = 'en:transcript';
-    this.cues = mergeRawCuesIntoSentences(msg.cues);
+    const merged = mergeRawCuesIntoSentences(msg.cues);
+    this.cues = merged;
+    const fp = computeCuesFingerprint(merged);
+    this.trackKey = `en:transcript:v2:${fp}`;
     if (this.cues.length > 0) {
       void this.rebindChunksForCurrentProvider();
     }
@@ -595,7 +601,7 @@ class YouTubeSubtitleController {
               applied++;
             }
           }
-          if (applied > 0) {
+          if (applied === chunk.cues.length) {
             this.translatedChunks.add(chunkIdx);
           }
         }

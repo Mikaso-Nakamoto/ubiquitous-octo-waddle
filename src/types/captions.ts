@@ -31,8 +31,24 @@ export interface CaptionTrackInfo {
 export interface VideoCaptionMeta {
   videoId: string;
   videoTitle: string;
+  channelName: string;
   englishTrack: CaptionTrackInfo | null;
   supportsYoutubeRuAutoTranslate: boolean;
+}
+
+export interface SummaryChapter {
+  timeSec: number;
+  title: string;
+  bullet: string;
+}
+
+export interface VideoSummary {
+  videoId: string;
+  tldr: string;
+  chapters: SummaryChapter[];
+  provider: string;
+  model: string;
+  createdAt: number;
 }
 
 /** YouTube timedtext fmt=json3 response structures */

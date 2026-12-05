@@ -1,10 +1,15 @@
+import type { SummaryChapter } from '../../types/captions';
+
 export interface TranslationItem {
   id: number;
   text: string;
+  /** Target Russian character budget (~19 CPS reading speed) */
+  maxChars?: number;
 }
 
 export interface TranslationBatchInput {
   videoTitle: string;
+  channelName?: string;
   items: TranslationItem[];
   previousContext: string[];
 }
@@ -12,6 +17,12 @@ export interface TranslationBatchInput {
 export interface TranslationBatchOutput {
   translations: Record<number, string>;
   resolvedModel?: string;
+}
+
+export interface SummaryGenerationOutput {
+  tldr: string;
+  chapters: SummaryChapter[];
+  resolvedModel: string;
 }
 
 export interface ProviderHealthResult {
@@ -35,6 +46,11 @@ export interface TranslationProvider {
     signal: AbortSignal,
   ): Promise<TranslationBatchOutput>;
   healthCheck(signal?: AbortSignal): Promise<ProviderHealthResult>;
+  summarizeTranscript?(
+    input: { videoTitle: string; channelName: string; transcript: string },
+    signal: AbortSignal,
+  ): Promise<SummaryGenerationOutput>;
+  resolveModelKey?(signal?: AbortSignal): Promise<string>;
 }
 
 export const TRANSLATION_JSON_SCHEMA = {
@@ -63,13 +79,14 @@ export const TRANSLATION_JSON_SCHEMA = {
 
 export function buildLlmSystemPrompt(): string {
   return [
-    'You are a professional English-to-Russian subtitle translator for YouTube videos.',
+    'You are a professional English-to-Russian YouTube subtitle translator.',
     'Rules:',
-    '1. Translate each English subtitle segment into natural, concise, idiomatic Russian suitable for on-screen subtitles.',
-    '2. Keep technical terms, software/AI/brand names, and abbreviations accurate in Russian context (e.g., API, LLM, prompt, Docker, React).',
-    '3. Keep each translation concise enough to read comfortably while watching.',
-    '4. Preserve the exact numeric "id" for every item. Do not merge, skip, or reorder items.',
-    '5. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. No explanations or extra text.',
+    '1. Translate each English subtitle segment into natural, idiomatic, concise Russian suitable for real-time on-screen reading.',
+    '2. Reading speed (isochrony): aim to stay near each item\'s "maxChars" budget by trimming English filler words ("you know", "actually", "kind of", stutters) while preserving 100% of the factual meaning.',
+    '3. Use the Video title and Channel name to fix obvious speech-recognition typos in brand/product/person names (e.g., "Enthropic" -> "Anthropic").',
+    '4. Keep established IT/AI/brand terms natural in Russian (API, LLM, Claude, Docker, React, prompt).',
+    '5. Preserve the exact numeric "id" for every item. Never merge, skip, or reorder items.',
+    '6. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. No commentary.',
   ].join('\n');
 }
 
@@ -78,41 +95,49 @@ export function buildLlmUserPrompt(input: TranslationBatchInput): string {
   if (input.videoTitle.trim()) {
     parts.push(`Video title: ${input.videoTitle.trim()}`);
   }
+  if (input.channelName?.trim()) {
+    parts.push(`Channel: ${input.channelName.trim()}`);
+  }
   if (input.previousContext.length > 0) {
     parts.push(
-      'Previous translated lines (for context only, do NOT include them in output):',
+      'Previous translated lines (context only, do NOT include in output):',
     );
     for (const line of input.previousContext.slice(-3)) {
       parts.push(`- ${line}`);
     }
   }
   parts.push('Translate these items to Russian:');
-  parts.push(JSON.stringify(input.items));
+  parts.push(
+    JSON.stringify(
+      input.items.map((item) =>
+        item.maxChars
+          ? { id: item.id, text: item.text, maxChars: item.maxChars }
+          : { id: item.id, text: item.text },
+      ),
+    ),
+  );
   return parts.join('\n');
 }
 
 /**
  * Resiliently extracts `{ id -> ru }` translations from an LLM text response.
- * Handles reasoning `<think>...</think>` blocks, markdown code fences,
- * `{"translations": [...]}` objects, raw arrays, or `{"0": "..."}` maps.
+ * Handles reasoning `<think>...</think>` and `<|channel>thought...<channel|>` blocks,
+ * markdown code fences, `{"translations": [...]}` objects, raw arrays, or `{"0": "..."}` maps.
  */
 export function parseLlmTranslationJson(
   rawText: string,
   expectedIds: number[],
 ): Record<number, string> {
-  // Strip reasoning blocks emitted by thinking models (Qwen3 <think>..., Gemma 4 <|channel>thought...<channel|>)
   let cleaned = rawText
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<\|channel>thought[\s\S]*?<channel\|>/gi, '')
     .trim();
 
-  // Strip ```json ... ``` fences
   const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
   if (fenceMatch) {
     cleaned = fenceMatch[1].trim();
   }
 
-  // Extract outermost JSON object or array if surrounded by commentary
   const parsed = tryParseJsonFragment(cleaned);
   if (!parsed) {
     throw new Error('LLM вернула ответ не в формате JSON');
@@ -141,7 +166,12 @@ export function parseLlmTranslationJson(
             : typeof obj.translation === 'string'
               ? obj.translation
               : undefined;
-      if (typeof id === 'number' && expectedSet.has(id) && typeof text === 'string' && text.trim()) {
+      if (
+        typeof id === 'number' &&
+        expectedSet.has(id) &&
+        typeof text === 'string' &&
+        text.trim()
+      ) {
         result[id] = text.trim();
       }
     }
@@ -156,7 +186,6 @@ export function parseLlmTranslationJson(
     } else if (Array.isArray(obj.items)) {
       consumeArray(obj.items);
     } else {
-      // Flat map { "12": "Привет" }
       for (const [key, val] of Object.entries(obj)) {
         if (/^\d+$/.test(key) && typeof val === 'string' && val.trim()) {
           const id = Number(key);
@@ -179,7 +208,6 @@ function tryParseJsonFragment(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    // Try extracting first {...} or [...]
     const objStart = text.indexOf('{');
     const objEnd = text.lastIndexOf('}');
     if (objStart !== -1 && objEnd > objStart) {

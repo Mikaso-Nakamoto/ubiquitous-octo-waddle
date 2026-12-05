@@ -8,11 +8,11 @@ export default defineConfig({
     const isFirefox = browser === 'firefox';
 
     return {
-      name: 'YouTube RU Subtitles',
-      short_name: 'YT RU Subs',
+      name: 'Babel Fish',
+      short_name: 'Babel Fish',
       description:
-        'Потоковый перевод субтитров YouTube с английского на русский (Google Translate, LM Studio, OpenAI, Gemini) для Zen Browser.',
-      version: '0.1.0',
+        'Потоковый перевод субтитров YouTube (EN→RU) и AI-конспект видео с таймкодами для Zen Browser.',
+      version: '0.1.1',
       icons: {
         16: 'icon/16.png',
         32: 'icon/32.png',

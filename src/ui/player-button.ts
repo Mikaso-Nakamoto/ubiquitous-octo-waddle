@@ -52,26 +52,26 @@ function ensureButtonStyles(): void {
     #${BUTTON_ID}::after {
       content: "";
       position: absolute;
-      left: 11px;
-      right: 11px;
-      bottom: 8px;
-      height: 3px;
+      left: 12px;
+      right: 12px;
+      bottom: 6px;
+      height: 2.5px;
       border-radius: 2px;
       background: transparent;
       transition: background-color 140ms ease;
     }
     #${BUTTON_ID}[data-active="true"]::after {
-      background: #ff0033;
+      background: #f59e0b;
     }
     #${BUTTON_ID}[data-status="error"]::after {
-      background: #f59e0b;
+      background: #ef4444;
     }
     #${BUTTON_ID}[data-status="no_english_captions"] .yt-ru-badge {
       opacity: 0.45;
     }
     #${BUTTON_ID}[data-status="translating"]::after,
     #${BUTTON_ID}[data-status="loading_track"]::after {
-      background: #ff0033;
+      background: #fbbf24;
       animation: ytRuPulseBar 1.1s ease-in-out infinite;
     }
     @keyframes ytRuPulseBar {

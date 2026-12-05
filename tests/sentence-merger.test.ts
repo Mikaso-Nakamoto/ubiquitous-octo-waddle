@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mergeRawCuesIntoSentences } from '../src/lib/sentence-merger';
+import {
+  computeMaxRussianChars,
+  mergeRawCuesIntoSentences,
+} from '../src/lib/sentence-merger';
 
 describe('sentence-merger', () => {
   it('merges fragmented cues into complete sentences and splits at sentence boundaries', () => {
@@ -58,6 +61,27 @@ describe('sentence-merger', () => {
     const merged = mergeRawCuesIntoSentences(raw);
     expect(merged).toHaveLength(1);
     expect(merged[0].text).toBe('this is a really great example of streaming.');
+  });
+
+  it('applies silence-only linger cap without ever overlapping the next speaker', () => {
+    const raw = [
+      { startMs: 0, endMs: 1000, text: 'Short phrase.' },
+      { startMs: 1200, endMs: 2500, text: 'Next speaker starts quickly.' },
+      { startMs: 5000, endMs: 5900, text: 'Another short line.' },
+    ];
+
+    const merged = mergeRawCuesIntoSentences(raw);
+    expect(merged).toHaveLength(3);
+    // Clamped 40ms before next speaker (1200 - 40 = 1160)
+    expect(merged[0].endMs).toBe(1160);
+    // Trailing silence allows full +350ms linger (5900 + 350 = 6250)
+    expect(merged[2].endMs).toBe(6250);
+  });
+
+  it('computes CPS reading-speed Russian char budget sensibly', () => {
+    expect(computeMaxRussianChars(1000)).toBe(28); // floor
+    expect(computeMaxRussianChars(3000)).toBe(57); // ~19 chars/sec
+    expect(computeMaxRussianChars(6000)).toBe(92); // ceiling
   });
 
   it('splits on speaker change markers', () => {

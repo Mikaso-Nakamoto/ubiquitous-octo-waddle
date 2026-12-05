@@ -1,22 +1,62 @@
 import {
   clearAllCache,
   getCachedChunk,
+  getCachedSummary,
   getCachedVideoChunks,
+  makeSummaryCacheKey,
   makeVideoCacheKey,
   putCachedChunk,
+  putCachedSummary,
 } from '../lib/cache-db';
-import { createProvider, ProviderRateLimitError } from '../lib/providers';
+import {
+  createProvider,
+  LmStudioProvider,
+  ProviderRateLimitError,
+  type TranslationProvider,
+} from '../lib/providers';
 import { getModelKeyForSettings } from '../lib/storage';
+import { buildTimestampedTranscript } from '../lib/summary';
+import type { VideoSummary } from '../types/captions';
 import type {
+  GenerateSummaryResponse,
   HealthCheckResponse,
   RuntimeRequest,
   TranslateChunkResponse,
 } from '../types/messages';
+import type { ExtensionSettings } from '../types/settings';
 
 interface ActiveRequestEntry {
   controller: AbortController;
   tabId: number;
   videoId: string;
+}
+
+async function resolveModelKey(
+  settings: ExtensionSettings,
+  provider: TranslationProvider,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (provider.resolveModelKey) {
+    return await provider.resolveModelKey(signal);
+  }
+  return getModelKeyForSettings(settings);
+}
+
+function getSummaryProvider(settings: ExtensionSettings): {
+  provider: TranslationProvider;
+  providerId: string;
+} {
+  if (settings.provider === 'google') {
+    // Google Translate cannot summarize; automatically try user's local LM Studio
+    return {
+      provider: new LmStudioProvider(settings.lmstudio),
+      providerId: 'lmstudio',
+    };
+  }
+  return {
+    provider: createProvider(settings),
+    providerId: settings.provider,
+  };
 }
 
 export default defineBackground({
@@ -54,7 +94,7 @@ export default defineBackground({
           ['blocking', 'requestHeaders'],
         );
       } catch {
-        // Non-fatal if webRequestBlocking is unavailable on another browser
+        // Non-fatal if webRequestBlocking is unavailable
       }
     }
 
@@ -98,15 +138,8 @@ export default defineBackground({
           case 'HEALTH_CHECK':
             return handleHealthCheck(req);
 
-          case 'GET_CACHED_CHUNKS': {
-            const key = makeVideoCacheKey(
-              req.videoId,
-              req.trackKey,
-              req.provider,
-              req.modelKey,
-            );
-            return getCachedVideoChunks(key);
-          }
+          case 'GET_CACHED_CHUNKS':
+            return handleGetCachedChunks(req);
 
           case 'CLEAR_CACHE':
             return clearAllCache().then(() => ({ ok: true }));
@@ -116,6 +149,25 @@ export default defineBackground({
               .sendMessage(req.tabId, { type: 'CONTENT_GET_STATUS' })
               .catch(() => null);
 
+          case 'GET_TAB_TRANSCRIPT':
+            return browser.tabs
+              .sendMessage(req.tabId, { type: 'CONTENT_GET_TRANSCRIPT' })
+              .catch(() => null);
+
+          case 'SEEK_TAB_VIDEO':
+            return browser.tabs
+              .sendMessage(req.tabId, {
+                type: 'CONTENT_SEEK_TO',
+                timeSec: req.timeSec,
+              })
+              .catch(() => ({ ok: false }));
+
+          case 'GET_CACHED_SUMMARY':
+            return handleGetCachedSummary(req);
+
+          case 'GENERATE_SUMMARY':
+            return handleGenerateSummary(req);
+
           default:
             return undefined;
         }
@@ -124,30 +176,28 @@ export default defineBackground({
   },
 });
 
-async function handleTranslateChunk(
-  req: Extract<RuntimeRequest, { type: 'TRANSLATE_CHUNK' }>,
-  tabId: number,
-  activeRequests: Map<string, ActiveRequestEntry>,
-): Promise<TranslateChunkResponse> {
-  const modelKey = getModelKeyForSettings(req.settings);
-  const cacheKey = makeVideoCacheKey(
+async function handleGetCachedChunks(
+  req: Extract<RuntimeRequest, { type: 'GET_CACHED_CHUNKS' }>,
+): Promise<Record<number, Record<number, string>>> {
+  const provider = createProvider(req.settings);
+  const modelKey = await resolveModelKey(req.settings, provider);
+  const key = makeVideoCacheKey(
     req.videoId,
     req.trackKey,
     req.settings.provider,
     modelKey,
   );
+  return getCachedVideoChunks(key);
+}
 
-  // 1. Check IndexedDB cache first
-  const cached = await getCachedChunk(cacheKey, req.chunkIndex);
-  if (cached && Object.keys(cached).length > 0) {
-    return {
-      ok: true,
-      translations: cached,
-      fromCache: true,
-    };
-  }
+async function handleTranslateChunk(
+  req: Extract<RuntimeRequest, { type: 'TRANSLATE_CHUNK' }>,
+  tabId: number,
+  activeRequests: Map<string, ActiveRequestEntry>,
+): Promise<TranslateChunkResponse> {
+  const provider = createProvider(req.settings);
 
-  // 2. Abort duplicate in-flight request with same requestKey if any
+  // Abort duplicate in-flight request with same requestKey if any
   const existing = activeRequests.get(req.requestKey);
   if (existing) {
     existing.controller.abort();
@@ -162,10 +212,29 @@ async function handleTranslateChunk(
   });
 
   try {
-    const provider = createProvider(req.settings);
+    // Resolve real model key first (so LM Studio `auto` isolates caches per loaded model)
+    const modelKey = await resolveModelKey(req.settings, provider, controller.signal);
+    const cacheKey = makeVideoCacheKey(
+      req.videoId,
+      req.trackKey,
+      req.settings.provider,
+      modelKey,
+    );
+
+    const cached = await getCachedChunk(cacheKey, req.chunkIndex);
+    if (cached && Object.keys(cached).length > 0) {
+      return {
+        ok: true,
+        translations: cached,
+        fromCache: true,
+        resolvedModel: modelKey.includes(':') ? modelKey.split(':').slice(1).join(':') : undefined,
+      };
+    }
+
     const out = await provider.translateBatch(
       {
         videoTitle: req.videoTitle,
+        channelName: req.channelName,
         items: req.items,
         previousContext: req.previousContext,
       },
@@ -176,8 +245,17 @@ async function handleTranslateChunk(
       return { ok: false, aborted: true, error: 'Запрос отменён' };
     }
 
-    // Store in IndexedDB cache
-    await putCachedChunk(cacheKey, req.videoId, req.chunkIndex, out.translations);
+    const finalModelKey = out.resolvedModel
+      ? `${req.settings.provider}:${out.resolvedModel}`
+      : modelKey;
+    const finalCacheKey = makeVideoCacheKey(
+      req.videoId,
+      req.trackKey,
+      req.settings.provider,
+      finalModelKey,
+    );
+
+    await putCachedChunk(finalCacheKey, req.videoId, req.chunkIndex, out.translations);
 
     return {
       ok: true,
@@ -206,6 +284,81 @@ async function handleTranslateChunk(
     if (current?.controller === controller) {
       activeRequests.delete(req.requestKey);
     }
+  }
+}
+
+async function handleGetCachedSummary(
+  req: Extract<RuntimeRequest, { type: 'GET_CACHED_SUMMARY' }>,
+): Promise<VideoSummary | null> {
+  const { provider, providerId } = getSummaryProvider(req.settings);
+  const modelKey = await resolveModelKey(req.settings, provider);
+  const cacheKey = makeSummaryCacheKey(req.videoId, providerId, modelKey);
+  return getCachedSummary(cacheKey);
+}
+
+async function handleGenerateSummary(
+  req: Extract<RuntimeRequest, { type: 'GENERATE_SUMMARY' }>,
+): Promise<GenerateSummaryResponse> {
+  if (!req.cues || req.cues.length === 0) {
+    return { ok: false, error: 'Нет текста субтитров для создания конспекта.' };
+  }
+
+  const { provider, providerId } = getSummaryProvider(req.settings);
+  if (!provider.summarizeTranscript) {
+    return {
+      ok: false,
+      error: 'Для конспекта нужна LLM (LM Studio, OpenAI или Gemini).',
+    };
+  }
+
+  const controller = new AbortController();
+
+  try {
+    const modelKey = await resolveModelKey(req.settings, provider, controller.signal);
+    const cacheKey = makeSummaryCacheKey(req.videoId, providerId, modelKey);
+
+    if (!req.forceRefresh) {
+      const cached = await getCachedSummary(cacheKey);
+      if (cached) {
+        return { ok: true, summary: cached, fromCache: true };
+      }
+    }
+
+    const transcript = buildTimestampedTranscript(req.cues, 13500);
+    const out = await provider.summarizeTranscript(
+      {
+        videoTitle: req.videoTitle,
+        channelName: req.channelName,
+        transcript,
+      },
+      controller.signal,
+    );
+
+    const summary: VideoSummary = {
+      videoId: req.videoId,
+      tldr: out.tldr,
+      chapters: out.chapters,
+      provider: providerId,
+      model: out.resolvedModel,
+      createdAt: Date.now(),
+    };
+
+    const finalModelKey = `${providerId}:${out.resolvedModel}`;
+    const finalCacheKey = makeSummaryCacheKey(req.videoId, providerId, finalModelKey);
+    await putCachedSummary(finalCacheKey, summary);
+
+    return { ok: true, summary, fromCache: false };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'Не удалось сгенерировать конспект.';
+    if (req.settings.provider === 'google' && msg.includes('LM Studio')) {
+      return {
+        ok: false,
+        error:
+          'Для AI-конспекта запустите Local Server в LM Studio (127.0.0.1:1234) или выберите OpenAI / Gemini.',
+      };
+    }
+    return { ok: false, error: msg };
   }
 }
 

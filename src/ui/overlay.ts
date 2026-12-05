@@ -84,18 +84,18 @@ export class SubtitleOverlay {
           display: none;
         }
         .cue {
-          max-width: min(88%, 980px);
-          padding: 0.28em 0.62em;
+          width: fit-content;
+          max-width: min(82%, 860px);
+          padding: 0.26em 0.58em;
           border-radius: 8px;
-          background-color: rgba(10, 10, 14, var(--bg-opacity));
+          background-color: rgba(12, 12, 16, var(--bg-opacity));
           color: #ffffff;
           font-family: "Inter", "Roboto", "YouTube Noto", system-ui, -apple-system, sans-serif;
-          font-size: clamp(16px, 2.55cqw, 36px);
+          font-size: clamp(15px, 2.25cqw, 30px);
           font-weight: 500;
-          line-height: 1.35;
+          line-height: 1.32;
           letter-spacing: 0.005em;
           text-align: center;
-          text-wrap: balance;
           white-space: pre-wrap;
           word-break: break-word;
           text-shadow:
@@ -103,7 +103,7 @@ export class SubtitleOverlay {
             0 0 8px rgba(0, 0, 0, 0.65);
           opacity: 0;
           transform: translateY(2px);
-          transition: opacity 90ms ease-out, transform 90ms ease-out;
+          transition: opacity 85ms ease-out, transform 85ms ease-out;
           box-sizing: border-box;
         }
         .cue.active {
@@ -136,7 +136,7 @@ export class SubtitleOverlay {
           width: 7px;
           height: 7px;
           border-radius: 50%;
-          background: #ef4444;
+          background: #f59e0b;
           animation: pulse 1.2s ease-in-out infinite;
         }
         @keyframes pulse {

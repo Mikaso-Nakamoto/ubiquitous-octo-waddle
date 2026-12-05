@@ -6,13 +6,11 @@ import {
 } from '../lib/chunk-planner';
 import { findActiveCue, getActiveSubtitleSegment } from '../lib/cue-search';
 import { parseTimedTextPayload } from '../lib/json3-parser';
-import { mergeRawCuesIntoSentences } from '../lib/sentence-merger';
 import {
-  getModelKeyForSettings,
-  loadSettings,
-  saveSettings,
-  subscribeSettings,
-} from '../lib/storage';
+  computeMaxRussianChars,
+  mergeRawCuesIntoSentences,
+} from '../lib/sentence-merger';
+import { loadSettings, saveSettings, subscribeSettings } from '../lib/storage';
 import type { MergedCue, SubtitleChunk, VideoCaptionMeta } from '../types/captions';
 import {
   BRIDGE_CHANNEL,
@@ -20,6 +18,7 @@ import {
   type MainToIsolatedMessage,
   type PlayerStatusKind,
   type RuntimeRequest,
+  type TabTranscriptPayload,
   type TabVideoStatus,
   type TranslateChunkResponse,
 } from '../types/messages';
@@ -71,6 +70,7 @@ class YouTubeSubtitleController {
 
   private currentVideoId: string | null = null;
   private currentVideoTitle = '';
+  private currentChannelName = '';
   private currentMeta: VideoCaptionMeta | null = null;
   private capturedEnglishUrl: string | null = null;
   private capturedTrackKind = '';
@@ -79,8 +79,8 @@ class YouTubeSubtitleController {
   private cues: MergedCue[] = [];
   private chunks: SubtitleChunk[] = [];
   private translatedChunks = new Set<number>();
-  private inFlightChunks = new Map<number, string>(); // chunkIndex -> requestKey
-  private failedChunks = new Map<number, number>(); // chunkIndex -> retryCount
+  private inFlightChunks = new Map<number, string>();
+  private failedChunks = new Map<number, number>();
   private consecutiveRateLimits = 0;
   private usedYoutubeFallback = false;
 
@@ -107,7 +107,6 @@ class YouTubeSubtitleController {
     window.addEventListener('yt-navigate-finish', () => this.onRouteChange());
     window.addEventListener('popstate', () => this.onRouteChange());
 
-    // Guard for YouTube SPA transitions where yt-navigate-finish fires before DOM settles
     setInterval(() => {
       const vid = getWatchVideoId();
       if (vid !== this.currentVideoId) {
@@ -119,15 +118,29 @@ class YouTubeSubtitleController {
       }
     }, 1500);
 
-    // Respond to popup status queries
     browser.runtime.onMessage.addListener((msg: unknown) => {
-      if (
-        msg &&
-        typeof msg === 'object' &&
-        (msg as { type?: string }).type === 'CONTENT_GET_STATUS'
-      ) {
+      if (!msg || typeof msg !== 'object') return undefined;
+      const m = msg as { type?: string; timeSec?: number };
+
+      if (m.type === 'CONTENT_GET_STATUS') {
         return Promise.resolve(this.getStatusSnapshot());
       }
+
+      if (m.type === 'CONTENT_GET_TRANSCRIPT') {
+        return this.getTranscriptForSummary();
+      }
+
+      if (m.type === 'CONTENT_SEEK_TO' && typeof m.timeSec === 'number') {
+        if (this.videoEl && Number.isFinite(m.timeSec)) {
+          this.videoEl.currentTime = Math.max(0, m.timeSec);
+          if (this.videoEl.paused) {
+            void this.videoEl.play().catch(() => {});
+          }
+          return Promise.resolve({ ok: true });
+        }
+        return Promise.resolve({ ok: false });
+      }
+
       return undefined;
     });
 
@@ -138,6 +151,9 @@ class YouTubeSubtitleController {
     return {
       videoId: this.currentVideoId,
       videoTitle: this.currentVideoTitle,
+      channelName: this.currentChannelName,
+      durationSec: Math.round(this.videoEl?.duration || 0),
+      hasTranscript: this.cues.length > 0,
       status: this.status,
       message: this.statusMessage,
       provider: this.settings.provider,
@@ -145,6 +161,35 @@ class YouTubeSubtitleController {
       translatedChunks: this.translatedChunks.size,
       totalChunks: this.chunks.length,
       playbackRate: this.videoEl?.playbackRate ?? 1,
+    };
+  }
+
+  private async getTranscriptForSummary(): Promise<TabTranscriptPayload | null> {
+    if (!this.currentVideoId) return null;
+
+    // If subtitles weren't loaded yet (e.g. translation was OFF), trigger passive load now
+    if (this.cues.length === 0) {
+      this.requestEnglishTrack(true, false);
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        if (this.cues.length > 0) break;
+        if (this.currentMeta && !this.currentMeta.englishTrack) break;
+      }
+    }
+
+    if (this.cues.length === 0) return null;
+
+    return {
+      videoId: this.currentVideoId,
+      videoTitle: this.currentVideoTitle,
+      channelName: this.currentChannelName,
+      durationSec: Math.round(this.videoEl?.duration || 0),
+      videoUrl: location.href,
+      cues: this.cues.map((c) => ({
+        startMs: c.startMs,
+        endMs: c.endMs,
+        text: c.text,
+      })),
     };
   }
 
@@ -175,7 +220,6 @@ class YouTubeSubtitleController {
     const prev = this.settings;
     this.settings = next;
 
-    // Live opacity update
     this.overlay.setBgOpacity(next.bgOpacity);
 
     const providerChanged =
@@ -196,12 +240,11 @@ class YouTubeSubtitleController {
       this.overlay.setNativeCaptionsHidden(false);
       this.overlay.setSubtitleText('');
       this.overlay.setStatusHint('');
-      this.setStatus('disabled', 'Русские субтитры выключены');
+      this.setStatus('disabled', 'Babel Fish выключен');
       this.stopRenderLoop();
       return;
     }
 
-    // Re-enabled from disabled state
     if (!prev.enabled && next.enabled) {
       this.overlay.setVisible(true);
       this.startRenderLoop();
@@ -217,7 +260,7 @@ class YouTubeSubtitleController {
           this.scheduleLookahead();
         }
       } else {
-        this.requestEnglishTrack(true);
+        this.requestEnglishTrack(true, true);
       }
       return;
     }
@@ -252,14 +295,13 @@ class YouTubeSubtitleController {
 
     if (this.settings.enabled) {
       this.overlay.setVisible(true);
-      this.requestEnglishTrack(true);
+      this.requestEnglishTrack(true, true);
       this.startRenderLoop();
     } else {
       this.overlay.setVisible(false);
       this.overlay.setNativeCaptionsHidden(false);
-      this.setStatus('disabled', 'Русские субтитры выключены');
-      // Still fetch metadata passively so button knows if EN captions exist
-      this.requestEnglishTrack(false);
+      this.setStatus('disabled', 'Babel Fish выключен');
+      this.requestEnglishTrack(false, false);
     }
   }
 
@@ -271,6 +313,7 @@ class YouTubeSubtitleController {
     }
     this.currentMeta = null;
     this.currentVideoTitle = '';
+    this.currentChannelName = '';
     this.capturedEnglishUrl = null;
     this.capturedTrackKind = '';
     this.trackKey = 'default';
@@ -333,10 +376,8 @@ class YouTubeSubtitleController {
   private onVideoRateChange = () => {
     if (!this.videoEl) return;
     const rate = this.videoEl.playbackRate || 1;
-    // Disable CSS fade transitions at >= 1.5x for razor-sharp subtitle switching
     this.overlay.setFastMode(rate >= 1.5);
     this.renderCurrentSubtitle();
-    // Dynamically widen lookahead buffer without aborting currently translating chunks
     if (this.settings.enabled && this.chunks.length > 0 && !this.usedYoutubeFallback) {
       this.scheduleLookahead();
     }
@@ -376,15 +417,17 @@ class YouTubeSubtitleController {
     this.videoEl = null;
   }
 
-  private requestEnglishTrack(activatePlayerCaptions: boolean): void {
+  private requestEnglishTrack(
+    activatePlayerCaptions: boolean,
+    hideNativeImmediately: boolean,
+  ): void {
     if (!this.currentVideoId) return;
     const videoId = this.currentVideoId;
     const seq = this.sessionSeq;
 
-    if (activatePlayerCaptions) {
-      // Hide native YouTube captions BEFORE activating CC so native EN subtitles never flicker
+    if (activatePlayerCaptions && hideNativeImmediately) {
       this.overlay.setNativeCaptionsHidden(true);
-      this.setStatus('loading_track', 'Поиск английских субтитров...');
+      this.setStatus('loading_track', 'Загрузка английских субтитров...');
       this.overlay.setStatusHint('Загрузка субтитров...');
     }
 
@@ -399,7 +442,6 @@ class YouTubeSubtitleController {
       this.fallbackTimer = setTimeout(() => {
         if (this.sessionSeq !== seq || this.cues.length > 0) return;
         if (this.currentMeta && !this.currentMeta.englishTrack) return;
-        // Fallback: try YouTube transcript endpoint / DOM panel
         const reqId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         this.pendingTranscriptReqId = reqId;
         postToMain({
@@ -438,6 +480,7 @@ class YouTubeSubtitleController {
     if (meta.videoId !== this.currentVideoId) return;
     this.currentMeta = meta;
     this.currentVideoTitle = meta.videoTitle;
+    this.currentChannelName = meta.channelName;
 
     if (!meta.englishTrack) {
       if (this.fallbackTimer) {
@@ -455,16 +498,12 @@ class YouTubeSubtitleController {
     msg: Extract<MainToIsolatedMessage, { type: 'TIMEDTEXT_CAPTURED' }>,
   ): void {
     if (msg.videoId !== this.currentVideoId) return;
-    // Ignore translated tracks or non-English tracks
     if (msg.tlang || !isEnglishLang(msg.lang)) return;
 
-    // If we already loaded a manual English track, don't overwrite with ASR
     if (this.cues.length > 0 && this.capturedTrackKind !== 'asr' && msg.kind === 'asr') {
       return;
     }
-    // If we already parsed the exact same track kind, skip duplicate
     if (this.cues.length > 0 && this.capturedTrackKind === msg.kind) {
-      // Still update capturedEnglishUrl in case a fresher pot= URL arrived
       this.capturedEnglishUrl = msg.url;
       return;
     }
@@ -500,7 +539,7 @@ class YouTubeSubtitleController {
         this.overlay.setStatusHint('');
         this.setStatus(
           'error',
-          'Не удалось загрузить английские субтитры. Попробуйте включить CC и обновить.',
+          'Не удалось перехватить субтитры YouTube (включите CC и обновите вкладку)',
         );
       }
       return;
@@ -533,14 +572,12 @@ class YouTubeSubtitleController {
     const chunkSize = getChunkSizeForProvider(this.settings.provider);
     this.chunks = buildChunks(this.cues, chunkSize);
 
-    // Restore cached chunks from IndexedDB
     try {
       const cachedMap = await sendRuntimeMessage<Record<number, Record<number, string>>>({
         type: 'GET_CACHED_CHUNKS',
         videoId: this.currentVideoId,
         trackKey: this.trackKey,
-        provider: this.settings.provider,
-        modelKey: getModelKeyForSettings(this.settings),
+        settings: this.settings,
       });
 
       if (this.sessionSeq !== seq) return;
@@ -576,7 +613,6 @@ class YouTubeSubtitleController {
   }
 
   private getMaxConcurrency(): number {
-    // Local 8GB GPU (LM Studio) runs fastest with sequential batches (no KV-cache contention)
     return this.settings.provider === 'lmstudio' ? 1 : 2;
   }
 
@@ -605,7 +641,6 @@ class YouTubeSubtitleController {
       void this.translateChunk(chunkIdx);
     }
 
-    // Update overlay loading pill only if the CURRENT chunk isn't translated yet
     const currentChunkIdx = findChunkIndexForTime(this.chunks, currentTimeMs);
     if (currentChunkIdx !== -1 && !this.translatedChunks.has(currentChunkIdx)) {
       if (this.inFlightChunks.has(currentChunkIdx)) {
@@ -628,7 +663,6 @@ class YouTubeSubtitleController {
     const requestKey = `${videoId}:${seq}:${chunkIndex}:${Date.now()}`;
     this.inFlightChunks.set(chunkIndex, requestKey);
 
-    // Gather up to 3 previous translated lines for natural LLM context continuity
     const previousContext: string[] = [];
     if (chunkIndex > 0) {
       const prevChunk = this.chunks[chunkIndex - 1];
@@ -644,8 +678,13 @@ class YouTubeSubtitleController {
         videoId,
         trackKey: this.trackKey,
         videoTitle: this.currentVideoTitle,
+        channelName: this.currentChannelName,
         chunkIndex,
-        items: chunk.cues.map((c) => ({ id: c.id, text: c.text })),
+        items: chunk.cues.map((c) => ({
+          id: c.id,
+          text: c.text,
+          maxChars: computeMaxRussianChars(c.endMs - c.startMs),
+        })),
         previousContext,
         settings: this.settings,
       });
@@ -681,7 +720,7 @@ class YouTubeSubtitleController {
         this.setStatus('error', response.error);
         const currentTimeMs = Math.round((this.videoEl?.currentTime ?? 0) * 1000);
         if (findChunkIndexForTime(this.chunks, currentTimeMs) === chunkIndex) {
-          this.overlay.setStatusHint(response.error.slice(0, 68));
+          this.overlay.setStatusHint(response.error.slice(0, 72));
         }
       }
     } catch (err) {
@@ -699,8 +738,6 @@ class YouTubeSubtitleController {
   }
 
   private handleGoogleRateLimitExceeded(): void {
-    // Only attempt YouTube &tlang=ru fallback when the video actually supports RU auto-translate!
-    // (For videos like Anthropic Academy where RU is absent / isTranslatable=false, skip futile request.)
     if (this.currentMeta?.supportsYoutubeRuAutoTranslate && this.capturedEnglishUrl) {
       const reqId = `ytru_${Date.now()}`;
       this.pendingYoutubeFallbackReqId = reqId;

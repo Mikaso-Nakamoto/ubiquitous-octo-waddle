@@ -1,10 +1,16 @@
 import type { GeminiConfig } from '../../types/settings';
 import {
+  buildSummarySystemPrompt,
+  buildSummaryUserPrompt,
+  parseSummaryJson,
+} from '../summary';
+import {
   buildLlmSystemPrompt,
   buildLlmUserPrompt,
   parseLlmTranslationJson,
   ProviderRateLimitError,
   type ProviderHealthResult,
+  type SummaryGenerationOutput,
   type TranslationBatchInput,
   type TranslationBatchOutput,
   type TranslationProvider,
@@ -35,30 +41,26 @@ export class GeminiProvider implements TranslationProvider {
     return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent?key=${encodedKey}`;
   }
 
-  async translateBatch(
-    input: TranslationBatchInput,
+  private async runGenerate(
+    systemPrompt: string,
+    userPrompt: string,
     signal: AbortSignal,
-  ): Promise<TranslationBatchOutput> {
-    if (input.items.length === 0) {
-      return { translations: {} };
-    }
+  ): Promise<string> {
     if (!this.apiKey) {
       throw new Error('Укажите Gemini API Key в настройках расширения.');
     }
-
-    const expectedIds = input.items.map((i) => i.id);
 
     const res = await fetch(this.getEndpoint(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: buildLlmSystemPrompt() }],
+          parts: [{ text: systemPrompt }],
         },
         contents: [
           {
             role: 'user',
-            parts: [{ text: buildLlmUserPrompt(input) }],
+            parts: [{ text: userPrompt }],
           },
         ],
         generationConfig: {
@@ -83,9 +85,38 @@ export class GeminiProvider implements TranslationProvider {
     if (!text) {
       throw new Error(json.error?.message || 'Gemini вернула пустой ответ');
     }
+    return text;
+  }
 
+  async translateBatch(
+    input: TranslationBatchInput,
+    signal: AbortSignal,
+  ): Promise<TranslationBatchOutput> {
+    if (input.items.length === 0) {
+      return { translations: {} };
+    }
+
+    const expectedIds = input.items.map((i) => i.id);
+    const text = await this.runGenerate(
+      buildLlmSystemPrompt(),
+      buildLlmUserPrompt(input),
+      signal,
+    );
     const translations = parseLlmTranslationJson(text, expectedIds);
     return { translations, resolvedModel: this.model };
+  }
+
+  async summarizeTranscript(
+    input: { videoTitle: string; channelName: string; transcript: string },
+    signal: AbortSignal,
+  ): Promise<SummaryGenerationOutput> {
+    const text = await this.runGenerate(
+      buildSummarySystemPrompt(),
+      buildSummaryUserPrompt(input.videoTitle, input.channelName, input.transcript),
+      signal,
+    );
+    const parsed = parseSummaryJson(text);
+    return { ...parsed, resolvedModel: this.model };
   }
 
   async healthCheck(signal?: AbortSignal): Promise<ProviderHealthResult> {

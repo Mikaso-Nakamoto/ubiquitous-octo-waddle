@@ -3,162 +3,236 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YouTube RU Subtitles</title>
+    <title>Babel Fish</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <main class="app">
+      <!-- Top Zen-style header -->
       <header class="header">
         <div class="brand">
-          <span class="brand-badge">RU</span>
-          <div class="brand-text">
-            <h1>YouTube RU Subs</h1>
-            <span class="shortcut-hint">Alt+R</span>
+          <img src="/icon/32.png" alt="Babel Fish" class="brand-icon" />
+          <div class="brand-meta">
+            <h1>Babel Fish</h1>
+            <span class="pill-muted">Alt+R</span>
           </div>
         </div>
-        <label class="switch" title="Включить или выключить русские субтитры (Alt+R)">
+        <label class="switch" title="Включить или выключить субтитры (Alt+R)">
           <input type="checkbox" id="toggle-enabled" />
           <span class="slider"></span>
         </label>
       </header>
 
+      <!-- Firefox/Zen MV3 host permissions banner (only if missing) -->
       <section id="perm-banner" class="banner hidden">
         <div class="banner-text">
-          В Zen / Firefox нужно разрешить доступ расширения к YouTube и движку перевода.
+          Разрешите Babel Fish доступ к YouTube и локальному серверу.
         </div>
-        <button type="button" id="btn-grant-perms" class="btn btn-accent btn-sm">
+        <button type="button" id="btn-grant-perms" class="btn btn-amber btn-sm">
           Выдать доступ
         </button>
       </section>
 
-      <section class="card">
-        <div class="row-between">
-          <label for="opacity-range" class="label">Прозрачность фона</label>
-          <span id="opacity-value" class="mono">75%</span>
-        </div>
-        <input
-          type="range"
-          id="opacity-range"
-          min="0"
-          max="100"
-          step="5"
-          value="75"
-        />
-        <div class="preview-stage">
-          <span id="opacity-preview" class="preview-cue">
-            Пример русских субтитров
-          </span>
-        </div>
-      </section>
+      <!-- Zen segmented tab switcher -->
+      <nav class="tabs" role="tablist">
+        <button
+          type="button"
+          id="tab-btn-subs"
+          class="tab active"
+          role="tab"
+          aria-selected="true"
+        >
+          Субтитры
+        </button>
+        <button
+          type="button"
+          id="tab-btn-summary"
+          class="tab"
+          role="tab"
+          aria-selected="false"
+        >
+          Конспект
+        </button>
+      </nav>
 
-      <section class="card">
-        <label for="provider-select" class="label">Движок перевода</label>
-        <select id="provider-select" class="input">
-          <option value="google">Бесплатный (Google Translate)</option>
-          <option value="lmstudio">LM Studio (Локально · 127.0.0.1:1234)</option>
-          <option value="openai">OpenAI-совместимый API</option>
-          <option value="gemini">Google Gemini API</option>
-        </select>
+      <!-- TAB 1: SUBTITLES -->
+      <div id="tab-subs" class="tab-panel">
+        <section class="tile">
+          <div class="row-between">
+            <label for="opacity-range" class="tile-title">Подложка субтитров</label>
+            <span id="opacity-value" class="mono">75%</span>
+          </div>
+          <input
+            type="range"
+            id="opacity-range"
+            min="0"
+            max="100"
+            step="5"
+            value="75"
+          />
+          <div class="preview-stage">
+            <span id="opacity-preview" class="preview-cue">
+              Смысл без языкового барьера
+            </span>
+          </div>
+        </section>
 
-        <!-- LM Studio settings -->
-        <div id="panel-lmstudio" class="provider-panel hidden">
-          <div class="field">
-            <label for="lms-url" class="sublabel">URL локального сервера</label>
-            <input
-              type="url"
-              id="lms-url"
-              class="input"
-              placeholder="http://127.0.0.1:1234/v1"
-            />
-          </div>
-          <div class="field">
-            <label for="lms-model" class="sublabel">
-              Модель <span class="muted">(«auto» — загруженная в LM Studio)</span>
-            </label>
-            <input
-              type="text"
-              id="lms-model"
-              class="input"
-              list="lms-models-list"
-              placeholder="auto"
-            />
-            <datalist id="lms-models-list"></datalist>
-          </div>
-          <p class="hint">
-            Совет для RTX 2060 Super (8 ГБ): <code>gemma-4-e4b</code> (выкл.
-            Thinking), <code>translategemma-4b</code> или <code>qwen3-8b</code>.
-          </p>
-        </div>
+        <section class="tile">
+          <label for="provider-select" class="tile-title">Движок перевода</label>
+          <select id="provider-select" class="input">
+            <option value="google">Google Translate (бесплатно)</option>
+            <option value="lmstudio">LM Studio (127.0.0.1:1234)</option>
+            <option value="openai">OpenAI-совместимый API</option>
+            <option value="gemini">Google Gemini API</option>
+          </select>
 
-        <!-- OpenAI-compatible settings -->
-        <div id="panel-openai" class="provider-panel hidden">
-          <div class="field">
-            <label for="oai-url" class="sublabel">Base URL</label>
-            <input
-              type="url"
-              id="oai-url"
-              class="input"
-              placeholder="https://api.openai.com/v1"
-            />
+          <div id="panel-lmstudio" class="provider-panel hidden">
+            <div class="field">
+              <label for="lms-url" class="sublabel">URL локального сервера</label>
+              <input
+                type="url"
+                id="lms-url"
+                class="input"
+                placeholder="http://127.0.0.1:1234/v1"
+              />
+            </div>
+            <div class="field">
+              <label for="lms-model" class="sublabel">
+                Модель <span class="muted">(auto — активная в LM Studio)</span>
+              </label>
+              <input
+                type="text"
+                id="lms-model"
+                class="input"
+                list="lms-models-list"
+                placeholder="auto"
+              />
+              <datalist id="lms-models-list"></datalist>
+            </div>
+            <p class="hint">
+              Для 8 ГБ VRAM: <code>hy-mt2-7b</code>, <code>gemma-4-e4b</code> (без
+              Thinking) или <code>T-lite-it-2.1</code>.
+            </p>
           </div>
-          <div class="field">
-            <label for="oai-key" class="sublabel">API Key</label>
-            <input
-              type="password"
-              id="oai-key"
-              class="input"
-              placeholder="sk-..."
-              autocomplete="off"
-            />
-          </div>
-          <div class="field">
-            <label for="oai-model" class="sublabel">Модель</label>
-            <input
-              type="text"
-              id="oai-model"
-              class="input"
-              placeholder="gpt-4o-mini"
-            />
-          </div>
-        </div>
 
-        <!-- Gemini settings -->
-        <div id="panel-gemini" class="provider-panel hidden">
-          <div class="field">
-            <label for="gem-key" class="sublabel">Gemini API Key</label>
-            <input
-              type="password"
-              id="gem-key"
-              class="input"
-              placeholder="AIza..."
-              autocomplete="off"
-            />
+          <div id="panel-openai" class="provider-panel hidden">
+            <div class="field">
+              <label for="oai-url" class="sublabel">Base URL</label>
+              <input
+                type="url"
+                id="oai-url"
+                class="input"
+                placeholder="https://api.openai.com/v1"
+              />
+            </div>
+            <div class="field">
+              <label for="oai-key" class="sublabel">API Key</label>
+              <input
+                type="password"
+                id="oai-key"
+                class="input"
+                placeholder="sk-..."
+                autocomplete="off"
+              />
+            </div>
+            <div class="field">
+              <label for="oai-model" class="sublabel">Модель</label>
+              <input
+                type="text"
+                id="oai-model"
+                class="input"
+                placeholder="gpt-4o-mini"
+              />
+            </div>
           </div>
-          <div class="field">
-            <label for="gem-model" class="sublabel">Модель</label>
-            <input
-              type="text"
-              id="gem-model"
-              class="input"
-              placeholder="gemini-2.5-flash-lite"
-            />
-          </div>
-        </div>
 
-        <div class="actions-row">
-          <button type="button" id="btn-test" class="btn btn-secondary">
+          <div id="panel-gemini" class="provider-panel hidden">
+            <div class="field">
+              <label for="gem-key" class="sublabel">Gemini API Key</label>
+              <input
+                type="password"
+                id="gem-key"
+                class="input"
+                placeholder="AIza..."
+                autocomplete="off"
+              />
+            </div>
+            <div class="field">
+              <label for="gem-model" class="sublabel">Модель</label>
+              <input
+                type="text"
+                id="gem-model"
+                class="input"
+                placeholder="gemini-2.5-flash-lite"
+              />
+            </div>
+          </div>
+
+          <button type="button" id="btn-test" class="btn btn-soft">
             Проверить соединение
           </button>
-        </div>
-        <div id="test-result" class="test-result hidden"></div>
-      </section>
+          <div id="test-result" class="notice hidden"></div>
+        </section>
+      </div>
 
+      <!-- TAB 2: AI SUMMARY -->
+      <div id="tab-summary" class="tab-panel hidden">
+        <section class="tile summary-header-tile">
+          <div class="video-info">
+            <div id="sum-video-title" class="video-title">
+              Откройте ролик YouTube
+            </div>
+            <div id="sum-video-meta" class="video-meta">
+              Конспект строится по субтитрам ролика через LLM
+            </div>
+          </div>
+          <div class="summary-actions">
+            <button type="button" id="btn-summarize" class="btn btn-amber">
+              Сделать конспект
+            </button>
+            <button
+              type="button"
+              id="btn-copy-md"
+              class="btn btn-soft btn-icon hidden"
+              title="Скопировать конспект в Markdown"
+            >
+              MD
+            </button>
+          </div>
+        </section>
+
+        <div id="sum-error" class="notice err hidden"></div>
+
+        <section id="sum-loading" class="tile sum-loading hidden">
+          <div class="shimmer-line w-85"></div>
+          <div class="shimmer-line w-65"></div>
+          <div class="shimmer-line w-90"></div>
+          <span class="loading-caption">Собираю конспект и таймкоды…</span>
+        </section>
+
+        <div id="sum-result" class="sum-result hidden">
+          <section class="tile tldr-tile">
+            <div class="row-between">
+              <span class="tile-title">Главное</span>
+              <span id="sum-model-badge" class="pill-muted"></span>
+            </div>
+            <p id="sum-tldr" class="tldr-text"></p>
+          </section>
+
+          <section class="tile chapters-tile">
+            <div class="tile-title">Таймкоды</div>
+            <div id="sum-chapters" class="chapters-list"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Calm Zen footer -->
       <footer class="footer">
         <div id="tab-status" class="tab-status">
-          Откройте обычное видео YouTube (<code>/watch</code>)
+          Откройте обычное видео YouTube
         </div>
         <button type="button" id="btn-clear-cache" class="link-btn">
-          Очистить кэш
+          Сброс кэша
         </button>
       </footer>
     </main>

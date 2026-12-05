@@ -1,4 +1,4 @@
-import type { VideoCaptionMeta } from './captions';
+import type { VideoCaptionMeta, VideoSummary } from './captions';
 import type { ExtensionSettings, ProviderId } from './settings';
 
 export const BRIDGE_CHANNEL = 'YT_RU_SUBS_BRIDGE_V1';
@@ -74,6 +74,9 @@ export type PlayerStatusKind =
 export interface TabVideoStatus {
   videoId: string | null;
   videoTitle: string;
+  channelName: string;
+  durationSec: number;
+  hasTranscript: boolean;
   status: PlayerStatusKind;
   message: string;
   provider: ProviderId;
@@ -81,6 +84,15 @@ export interface TabVideoStatus {
   translatedChunks: number;
   totalChunks: number;
   playbackRate: number;
+}
+
+export interface TabTranscriptPayload {
+  videoId: string;
+  videoTitle: string;
+  channelName: string;
+  durationSec: number;
+  videoUrl: string;
+  cues: Array<{ startMs: number; endMs: number; text: string }>;
 }
 
 /** Messages sent to Background Event Page via browser.runtime.sendMessage */
@@ -91,8 +103,9 @@ export type RuntimeRequest =
       videoId: string;
       trackKey: string;
       videoTitle: string;
+      channelName: string;
       chunkIndex: number;
-      items: Array<{ id: number; text: string }>;
+      items: Array<{ id: number; text: string; maxChars: number }>;
       previousContext: string[];
       settings: ExtensionSettings;
     }
@@ -112,8 +125,7 @@ export type RuntimeRequest =
       type: 'GET_CACHED_CHUNKS';
       videoId: string;
       trackKey: string;
-      provider: ProviderId;
-      modelKey: string;
+      settings: ExtensionSettings;
     }
   | {
       type: 'CLEAR_CACHE';
@@ -121,6 +133,40 @@ export type RuntimeRequest =
   | {
       type: 'GET_TAB_STATUS';
       tabId: number;
+    }
+  | {
+      type: 'GET_TAB_TRANSCRIPT';
+      tabId: number;
+    }
+  | {
+      type: 'SEEK_TAB_VIDEO';
+      tabId: number;
+      timeSec: number;
+    }
+  | {
+      type: 'GET_CACHED_SUMMARY';
+      videoId: string;
+      settings: ExtensionSettings;
+    }
+  | {
+      type: 'GENERATE_SUMMARY';
+      videoId: string;
+      videoTitle: string;
+      channelName: string;
+      cues: Array<{ startMs: number; endMs: number; text: string }>;
+      settings: ExtensionSettings;
+      forceRefresh?: boolean;
+    };
+
+export type GenerateSummaryResponse =
+  | {
+      ok: true;
+      summary: VideoSummary;
+      fromCache: boolean;
+    }
+  | {
+      ok: false;
+      error: string;
     };
 
 export type TranslateChunkResponse =

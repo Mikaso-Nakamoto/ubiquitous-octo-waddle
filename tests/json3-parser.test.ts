@@ -66,6 +66,50 @@ describe('json3-parser', () => {
     ]);
   });
 
+  it('splits multi-sentence json3 ASR event using word-level tOffsetMs', () => {
+    const payload = JSON.stringify({
+      events: [
+        {
+          tStartMs: 5000,
+          dDurationMs: 4000,
+          segs: [
+            { utf8: "I'm", tOffsetMs: 0 },
+            { utf8: ' Maggie', tOffsetMs: 300 },
+            { utf8: ' Vo.', tOffsetMs: 700 },
+            { utf8: ' Welcome', tOffsetMs: 2100 },
+            { utf8: ' everyone!', tOffsetMs: 2600 },
+          ],
+        },
+      ],
+    });
+
+    const cues = parseTimedTextPayload(payload);
+    expect(cues).toEqual([
+      { startMs: 5000, endMs: 7100, text: "I'm Maggie Vo." },
+      { startMs: 7100, endMs: 9000, text: 'Welcome everyone!' },
+    ]);
+  });
+
+  it('splits multi-sentence manual caption event proportionally while preserving abbreviations and decimals', () => {
+    const payload = JSON.stringify({
+      events: [
+        {
+          tStartMs: 1000,
+          dDurationMs: 4000,
+          segs: [{ utf8: 'Dr. Smith released v3.14 today. It works fast!' }],
+        },
+      ],
+    });
+
+    const cues = parseTimedTextPayload(payload);
+    expect(cues).toHaveLength(2);
+    expect(cues[0].text).toBe('Dr. Smith released v3.14 today.');
+    expect(cues[1].text).toBe('It works fast!');
+    expect(cues[0].startMs).toBe(1000);
+    expect(cues[0].endMs).toBe(cues[1].startMs);
+    expect(cues[1].endMs).toBe(5000);
+  });
+
   it('returns empty array for empty or invalid input', () => {
     expect(parseTimedTextPayload('')).toEqual([]);
     expect(parseTimedTextPayload('{invalid json')).toEqual([]);

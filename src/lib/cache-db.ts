@@ -1,6 +1,9 @@
+import type { VideoSummary } from '../types/captions';
+
 const DB_NAME = 'yt_ru_subs_cache_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_VIDEOS = 'videos';
+const STORE_SUMMARIES = 'summaries';
 
 const MAX_VIDEOS = 50;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -13,6 +16,12 @@ export interface CachedVideoRecord {
   chunks: Record<number, Record<number, string>>;
 }
 
+interface CachedSummaryRecord {
+  cacheKey: string; // `${videoId}::${provider}::${modelKey}`
+  updatedAt: number;
+  summary: VideoSummary;
+}
+
 export function makeVideoCacheKey(
   videoId: string,
   trackKey: string,
@@ -20,6 +29,14 @@ export function makeVideoCacheKey(
   modelKey: string,
 ): string {
   return `${videoId}::${trackKey}::${provider}::${modelKey}`;
+}
+
+export function makeSummaryCacheKey(
+  videoId: string,
+  provider: string,
+  modelKey: string,
+): string {
+  return `${videoId}::${provider}::${modelKey}`;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -33,6 +50,10 @@ function openDb(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_VIDEOS)) {
         const store = db.createObjectStore(STORE_VIDEOS, { keyPath: 'cacheKey' });
+        store.createIndex('updatedAt', 'updatedAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_SUMMARIES)) {
+        const store = db.createObjectStore(STORE_SUMMARIES, { keyPath: 'cacheKey' });
         store.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
     };
@@ -108,17 +129,60 @@ export async function putCachedChunk(
       tx.onerror = () => reject(tx.error);
     });
 
-    void pruneCache(db);
+    void pruneStore(db, STORE_VIDEOS);
   } catch {
-    // Cache write failures are non-fatal
+    // Non-fatal
   }
 }
 
-async function pruneCache(db: IDBDatabase): Promise<void> {
+export async function getCachedSummary(cacheKey: string): Promise<VideoSummary | null> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE_SUMMARIES, 'readonly');
+      const req = tx.objectStore(STORE_SUMMARIES).get(cacheKey);
+      req.onsuccess = () => {
+        const rec = req.result as CachedSummaryRecord | undefined;
+        if (!rec || Date.now() - rec.updatedAt > MAX_AGE_MS) {
+          resolve(null);
+          return;
+        }
+        resolve(rec.summary);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function putCachedSummary(
+  cacheKey: string,
+  summary: VideoSummary,
+): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_SUMMARIES, 'readwrite');
+      tx.objectStore(STORE_SUMMARIES).put({
+        cacheKey,
+        updatedAt: Date.now(),
+        summary,
+      } satisfies CachedSummaryRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    void pruneStore(db, STORE_SUMMARIES);
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function pruneStore(db: IDBDatabase, storeName: string): Promise<void> {
   try {
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_VIDEOS, 'readwrite');
-      const store = tx.objectStore(STORE_VIDEOS);
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
       const index = store.index('updatedAt');
       const records: Array<{ key: IDBValidKey; updatedAt: number }> = [];
 
@@ -126,14 +190,13 @@ async function pruneCache(db: IDBDatabase): Promise<void> {
       cursorReq.onsuccess = () => {
         const cursor = cursorReq.result;
         if (cursor) {
-          const rec = cursor.value as CachedVideoRecord;
+          const rec = cursor.value as { updatedAt: number };
           records.push({ key: cursor.primaryKey, updatedAt: rec.updatedAt });
           cursor.continue();
           return;
         }
 
         const now = Date.now();
-        // Delete expired records first
         let remaining = records.length;
         for (const item of records) {
           if (now - item.updatedAt > MAX_AGE_MS || remaining > MAX_VIDEOS) {
@@ -155,8 +218,9 @@ export async function clearAllCache(): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_VIDEOS, 'readwrite');
+      const tx = db.transaction([STORE_VIDEOS, STORE_SUMMARIES], 'readwrite');
       tx.objectStore(STORE_VIDEOS).clear();
+      tx.objectStore(STORE_SUMMARIES).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });

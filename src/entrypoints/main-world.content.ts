@@ -26,6 +26,7 @@ interface YouTubePlayerResponse {
   videoDetails?: {
     videoId?: string;
     title?: string;
+    author?: string;
   };
   captions?: {
     playerCaptionsTracklistRenderer?: {
@@ -253,6 +254,12 @@ export default defineContentScript({
         pr?.videoDetails?.title ||
         document.title.replace(/\s*-\s*YouTube\s*$/i, '').trim() ||
         '';
+      const channelName =
+        pr?.videoDetails?.author ||
+        document
+          .querySelector<HTMLElement>('ytd-channel-name a, #owner #channel-name a')
+          ?.textContent?.trim() ||
+        '';
 
       const renderer = pr?.captions?.playerCaptionsTracklistRenderer;
       const tracks = renderer?.captionTracks ?? [];
@@ -284,6 +291,7 @@ export default defineContentScript({
       return {
         videoId,
         videoTitle,
+        channelName,
         englishTrack,
         supportsYoutubeRuAutoTranslate,
       };

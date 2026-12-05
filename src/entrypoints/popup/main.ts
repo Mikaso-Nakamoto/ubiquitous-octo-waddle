@@ -1,7 +1,11 @@
 import { loadSettings, saveSettings } from '../../lib/storage';
+import { formatSummaryMarkdown, formatTimestamp } from '../../lib/summary';
+import type { VideoSummary } from '../../types/captions';
 import type {
+  GenerateSummaryResponse,
   HealthCheckResponse,
   RuntimeRequest,
+  TabTranscriptPayload,
   TabVideoStatus,
 } from '../../types/messages';
 import type { ExtensionSettings, ProviderId } from '../../types/settings';
@@ -33,12 +37,24 @@ async function sendBg<T>(req: RuntimeRequest): Promise<T> {
   return (await browser.runtime.sendMessage(req)) as T;
 }
 
+async function getActiveYouTubeTab(): Promise<{ id: number; url: string } | null> {
+  const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+  const active = tabs[0];
+  if (!active?.id || !active.url?.includes('youtube.com/watch')) return null;
+  return { id: active.id, url: active.url };
+}
+
 async function initPopup(): Promise<void> {
   const toggleEnabled = $<HTMLInputElement>('toggle-enabled');
   const opacityRange = $<HTMLInputElement>('opacity-range');
   const opacityValue = $<HTMLSpanElement>('opacity-value');
   const opacityPreview = $<HTMLSpanElement>('opacity-preview');
   const providerSelect = $<HTMLSelectElement>('provider-select');
+
+  const tabBtnSubs = $<HTMLButtonElement>('tab-btn-subs');
+  const tabBtnSummary = $<HTMLButtonElement>('tab-btn-summary');
+  const tabSubs = $<HTMLDivElement>('tab-subs');
+  const tabSummary = $<HTMLDivElement>('tab-summary');
 
   const panelLmStudio = $<HTMLDivElement>('panel-lmstudio');
   const panelOpenAi = $<HTMLDivElement>('panel-openai');
@@ -63,11 +79,44 @@ async function initPopup(): Promise<void> {
   const permBanner = $<HTMLElement>('perm-banner');
   const btnGrantPerms = $<HTMLButtonElement>('btn-grant-perms');
 
-  let settings: ExtensionSettings = await loadSettings();
+  // Summary elements
+  const sumVideoTitle = $<HTMLDivElement>('sum-video-title');
+  const sumVideoMeta = $<HTMLDivElement>('sum-video-meta');
+  const btnSummarize = $<HTMLButtonElement>('btn-summarize');
+  const btnCopyMd = $<HTMLButtonElement>('btn-copy-md');
+  const sumError = $<HTMLDivElement>('sum-error');
+  const sumLoading = $<HTMLElement>('sum-loading');
+  const sumResult = $<HTMLDivElement>('sum-result');
+  const sumTldr = $<HTMLParagraphElement>('sum-tldr');
+  const sumModelBadge = $<HTMLSpanElement>('sum-model-badge');
+  const sumChapters = $<HTMLDivElement>('sum-chapters');
 
+  let settings: ExtensionSettings = await loadSettings();
+  let currentTabStatus: TabVideoStatus | null = null;
+  let currentTabUrl = '';
+  let activeSummary: VideoSummary | null = null;
+
+  // --- Tabs switching ---
+  const setActiveTab = (tab: 'subs' | 'summary') => {
+    const isSubs = tab === 'subs';
+    tabBtnSubs.classList.toggle('active', isSubs);
+    tabBtnSubs.setAttribute('aria-selected', String(isSubs));
+    tabBtnSummary.classList.toggle('active', !isSubs);
+    tabBtnSummary.setAttribute('aria-selected', String(!isSubs));
+    tabSubs.classList.toggle('hidden', !isSubs);
+    tabSummary.classList.toggle('hidden', isSubs);
+    if (!isSubs) {
+      void loadSummaryTabState();
+    }
+  };
+
+  tabBtnSubs.addEventListener('click', () => setActiveTab('subs'));
+  tabBtnSummary.addEventListener('click', () => setActiveTab('summary'));
+
+  // --- Settings form ---
   const updateOpacityPreview = (pct: number) => {
     opacityValue.textContent = `${pct}%`;
-    opacityPreview.style.backgroundColor = `rgba(10, 10, 14, ${(pct / 100).toFixed(2)})`;
+    opacityPreview.style.backgroundColor = `rgba(12, 12, 16, ${(pct / 100).toFixed(2)})`;
   };
 
   const syncPanels = (provider: ProviderId) => {
@@ -97,7 +146,7 @@ async function initPopup(): Promise<void> {
 
   populateForm(settings);
 
-  // Check Firefox MV3 host permissions (users can revoke or defer them in Firefox/Zen)
+  // Check Firefox MV3 host permissions
   const checkCorePermissions = async () => {
     try {
       const has = await browser.permissions.contains({ origins: CORE_ORIGINS });
@@ -112,18 +161,16 @@ async function initPopup(): Promise<void> {
     try {
       await browser.permissions.request({ origins: CORE_ORIGINS });
     } catch {
-      // Ignore user cancel
+      // Ignore cancel
     }
     await checkCorePermissions();
   });
 
-  // Main On/Off toggle
   toggleEnabled.addEventListener('change', async () => {
     settings = await saveSettings({ enabled: toggleEnabled.checked });
     void refreshTabStatus();
   });
 
-  // Opacity slider — instant live update
   opacityRange.addEventListener('input', () => {
     const pct = Number(opacityRange.value);
     updateOpacityPreview(pct);
@@ -132,7 +179,6 @@ async function initPopup(): Promise<void> {
     });
   });
 
-  // Provider selection
   providerSelect.addEventListener('change', async () => {
     const provider = providerSelect.value as ProviderId;
     syncPanels(provider);
@@ -140,26 +186,28 @@ async function initPopup(): Promise<void> {
     void refreshTabStatus();
   });
 
-  // Debounced saver for text inputs
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const collectFieldsPatch = (): Partial<ExtensionSettings> => ({
+    provider: providerSelect.value as ProviderId,
+    lmstudio: {
+      baseUrl: lmsUrl.value.trim() || 'http://127.0.0.1:1234/v1',
+      model: lmsModel.value.trim() || 'auto',
+    },
+    openai: {
+      baseUrl: oaiUrl.value.trim() || 'https://api.openai.com/v1',
+      apiKey: oaiKey.value.trim(),
+      model: oaiModel.value.trim() || 'gpt-4o-mini',
+    },
+    gemini: {
+      apiKey: gemKey.value.trim(),
+      model: gemModel.value.trim() || 'gemini-2.5-flash-lite',
+    },
+  });
+
   const scheduleFieldsSave = () => {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
-      settings = await saveSettings({
-        lmstudio: {
-          baseUrl: lmsUrl.value.trim() || 'http://127.0.0.1:1234/v1',
-          model: lmsModel.value.trim() || 'auto',
-        },
-        openai: {
-          baseUrl: oaiUrl.value.trim() || 'https://api.openai.com/v1',
-          apiKey: oaiKey.value.trim(),
-          model: oaiModel.value.trim() || 'gpt-4o-mini',
-        },
-        gemini: {
-          apiKey: gemKey.value.trim(),
-          model: gemModel.value.trim() || 'gemini-2.5-flash-lite',
-        },
-      });
+      settings = await saveSettings(collectFieldsPatch());
     }, 300);
   };
 
@@ -167,7 +215,6 @@ async function initPopup(): Promise<void> {
     el.addEventListener('input', scheduleFieldsSave);
   }
 
-  // Request optional host permission when user configures an external API domain
   const ensureProviderHostPermission = async (s: ExtensionSettings): Promise<boolean> => {
     let origin: string | null = null;
     if (s.provider === 'lmstudio') {
@@ -188,34 +235,18 @@ async function initPopup(): Promise<void> {
     }
   };
 
-  // Health check + LM Studio model auto-discovery
   btnTest.addEventListener('click', async () => {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
 
-    settings = await saveSettings({
-      provider: providerSelect.value as ProviderId,
-      lmstudio: {
-        baseUrl: lmsUrl.value.trim() || 'http://127.0.0.1:1234/v1',
-        model: lmsModel.value.trim() || 'auto',
-      },
-      openai: {
-        baseUrl: oaiUrl.value.trim() || 'https://api.openai.com/v1',
-        apiKey: oaiKey.value.trim(),
-        model: oaiModel.value.trim() || 'gpt-4o-mini',
-      },
-      gemini: {
-        apiKey: gemKey.value.trim(),
-        model: gemModel.value.trim() || 'gemini-2.5-flash-lite',
-      },
-    });
+    settings = await saveSettings(collectFieldsPatch());
 
     const permitted = await ensureProviderHostPermission(settings);
     if (!permitted) {
       testResult.textContent = 'Нет разрешения на доступ к домену выбранного API.';
-      testResult.className = 'test-result err';
+      testResult.className = 'notice err';
       return;
     }
 
@@ -230,7 +261,7 @@ async function initPopup(): Promise<void> {
       });
 
       testResult.textContent = res.message;
-      testResult.className = `test-result ${res.ok ? 'ok' : 'err'}`;
+      testResult.className = `notice ${res.ok ? 'ok' : 'err'}`;
 
       if (settings.provider === 'lmstudio' && Array.isArray(res.models)) {
         lmsModelsList.innerHTML = '';
@@ -246,37 +277,221 @@ async function initPopup(): Promise<void> {
     } catch (err) {
       testResult.textContent =
         err instanceof Error ? err.message : 'Ошибка при проверке соединения';
-      testResult.className = 'test-result err';
+      testResult.className = 'notice err';
     } finally {
       btnTest.disabled = false;
       btnTest.textContent = 'Проверить соединение';
     }
   });
 
-  // Clear IndexedDB translation cache
   btnClearCache.addEventListener('click', async () => {
-    btnClearCache.textContent = 'Очистка...';
+    btnClearCache.textContent = 'Сброс...';
     await sendBg({ type: 'CLEAR_CACHE' });
-    btnClearCache.textContent = 'Кэш очищен';
+    activeSummary = null;
+    sumResult.classList.add('hidden');
+    btnCopyMd.classList.add('hidden');
+    btnSummarize.textContent = 'Сделать конспект';
+    btnClearCache.textContent = 'Очищено';
     setTimeout(() => {
-      btnClearCache.textContent = 'Очистить кэш';
-    }, 1600);
+      btnClearCache.textContent = 'Сброс кэша';
+    }, 1500);
   });
 
-  // Live tab video status
+  // --- Summary rendering & actions ---
+  const renderSummary = (summary: VideoSummary) => {
+    activeSummary = summary;
+    sumError.classList.add('hidden');
+    sumLoading.classList.add('hidden');
+    sumResult.classList.remove('hidden');
+    btnCopyMd.classList.remove('hidden');
+    btnSummarize.textContent = 'Обновить конспект';
+
+    sumTldr.textContent = summary.tldr || 'Краткое содержание сформировано по главам ниже.';
+    sumModelBadge.textContent = summary.model || summary.provider;
+    sumChapters.innerHTML = '';
+
+    for (const ch of summary.chapters) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'chapter-item';
+      row.title = `Перейти к ${formatTimestamp(ch.timeSec)}`;
+
+      const pill = document.createElement('span');
+      pill.className = 'ts-pill';
+      pill.textContent = formatTimestamp(ch.timeSec);
+
+      const body = document.createElement('span');
+      body.className = 'chapter-body';
+
+      const title = document.createElement('span');
+      title.className = 'chapter-title';
+      title.textContent = ch.title;
+
+      body.appendChild(title);
+      if (ch.bullet) {
+        const bullet = document.createElement('span');
+        bullet.className = 'chapter-bullet';
+        bullet.textContent = ch.bullet;
+        body.appendChild(bullet);
+      }
+
+      row.appendChild(pill);
+      row.appendChild(body);
+
+      row.addEventListener('click', async () => {
+        const tab = await getActiveYouTubeTab();
+        if (!tab) return;
+        await sendBg({
+          type: 'SEEK_TAB_VIDEO',
+          tabId: tab.id,
+          timeSec: ch.timeSec,
+        });
+      });
+
+      sumChapters.appendChild(row);
+    }
+  };
+
+  const loadSummaryTabState = async () => {
+    const tab = await getActiveYouTubeTab();
+    if (!tab) {
+      sumVideoTitle.textContent = 'Откройте ролик YouTube';
+      sumVideoMeta.textContent = 'Конспект доступен на страницах youtube.com/watch';
+      btnSummarize.disabled = true;
+      sumResult.classList.add('hidden');
+      btnCopyMd.classList.add('hidden');
+      return;
+    }
+
+    currentTabUrl = tab.url;
+    btnSummarize.disabled = false;
+
+    if (currentTabStatus?.videoId) {
+      sumVideoTitle.textContent = currentTabStatus.videoTitle || 'Текущее видео YouTube';
+      const metaParts: string[] = [];
+      if (currentTabStatus.channelName) metaParts.push(currentTabStatus.channelName);
+      if (currentTabStatus.durationSec > 0) {
+        metaParts.push(formatTimestamp(currentTabStatus.durationSec));
+      }
+      sumVideoMeta.textContent =
+        metaParts.join(' · ') || 'Готово к созданию конспекта';
+
+      // Check cached summary instantly
+      const cached = await sendBg<VideoSummary | null>({
+        type: 'GET_CACHED_SUMMARY',
+        videoId: currentTabStatus.videoId,
+        settings,
+      });
+      if (cached) {
+        renderSummary(cached);
+      } else {
+        activeSummary = null;
+        sumResult.classList.add('hidden');
+        btnCopyMd.classList.add('hidden');
+        btnSummarize.textContent = 'Сделать конспект';
+      }
+    }
+  };
+
+  const runSummary = async (forceRefresh: boolean) => {
+    const tab = await getActiveYouTubeTab();
+    if (!tab) return;
+
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    settings = await saveSettings(collectFieldsPatch());
+
+    sumError.classList.add('hidden');
+    sumResult.classList.add('hidden');
+    sumLoading.classList.remove('hidden');
+    btnSummarize.disabled = true;
+    btnSummarize.textContent = 'Анализирую...';
+
+    try {
+      const transcript = await sendBg<TabTranscriptPayload | null>({
+        type: 'GET_TAB_TRANSCRIPT',
+        tabId: tab.id,
+      });
+
+      if (!transcript || transcript.cues.length === 0) {
+        throw new Error(
+          'У этого видео не найдены английские субтитры для построения конспекта.',
+        );
+      }
+
+      currentTabUrl = transcript.videoUrl || tab.url;
+      sumVideoTitle.textContent = transcript.videoTitle || sumVideoTitle.textContent;
+
+      const res = await sendBg<GenerateSummaryResponse>({
+        type: 'GENERATE_SUMMARY',
+        videoId: transcript.videoId,
+        videoTitle: transcript.videoTitle,
+        channelName: transcript.channelName,
+        cues: transcript.cues,
+        settings,
+        forceRefresh,
+      });
+
+      if (!res.ok) {
+        throw new Error(res.error);
+      }
+
+      renderSummary(res.summary);
+    } catch (err) {
+      sumLoading.classList.add('hidden');
+      sumError.textContent =
+        err instanceof Error ? err.message : 'Не удалось создать конспект.';
+      sumError.classList.remove('hidden');
+      btnSummarize.textContent = activeSummary ? 'Обновить конспект' : 'Сделать конспект';
+      if (activeSummary) {
+        sumResult.classList.remove('hidden');
+      }
+    } finally {
+      btnSummarize.disabled = false;
+    }
+  };
+
+  btnSummarize.addEventListener('click', () => {
+    void runSummary(Boolean(activeSummary));
+  });
+
+  btnCopyMd.addEventListener('click', async () => {
+    if (!activeSummary) return;
+    const md = formatSummaryMarkdown(
+      activeSummary,
+      currentTabStatus?.videoTitle || sumVideoTitle.textContent || 'Конспект',
+      currentTabUrl,
+    );
+    try {
+      await navigator.clipboard.writeText(md);
+      btnCopyMd.textContent = 'OK';
+      setTimeout(() => {
+        btnCopyMd.textContent = 'MD';
+      }, 1400);
+    } catch {
+      // Ignore clipboard failure
+    }
+  });
+
+  // --- Live tab status ---
   const refreshTabStatus = async () => {
     try {
-      const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-      const activeTab = tabs[0];
-      if (!activeTab?.id || !activeTab.url?.includes('youtube.com/watch')) {
-        tabStatusEl.innerHTML = 'Откройте обычное видео YouTube (<code>/watch</code>)';
+      const tab = await getActiveYouTubeTab();
+      if (!tab) {
+        currentTabStatus = null;
+        tabStatusEl.textContent = 'Откройте обычное видео YouTube';
         return;
       }
 
+      currentTabUrl = tab.url;
       const status = await sendBg<TabVideoStatus | null>({
         type: 'GET_TAB_STATUS',
-        tabId: activeTab.id,
+        tabId: tab.id,
       });
+
+      currentTabStatus = status;
 
       if (!status || !status.videoId) {
         tabStatusEl.textContent = 'Обновите вкладку YouTube для запуска';

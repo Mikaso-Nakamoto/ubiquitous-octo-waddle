@@ -1,4 +1,4 @@
-import type { Json3Payload, RawCaptionCue } from '../types/captions';
+import type { Json3Payload, Json3Segment, RawCaptionCue } from '../types/captions';
 
 const HTML_ENTITIES: Record<string, string> = {
   '&amp;': '&',
@@ -9,6 +9,9 @@ const HTML_ENTITIES: Record<string, string> = {
   '&apos;': "'",
   '&nbsp;': ' ',
 };
+
+const ABBREVIATION_END =
+  /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|U\.S|U\.K|No|Fig|Inc|Ltd|Corp)\.$/i;
 
 export function decodeHtmlEntities(input: string): string {
   return input
@@ -29,6 +32,154 @@ export function cleanCaptionText(text: string): string {
     .replace(/\r?\n+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Splits a single block of text on internal sentence boundaries (. ? ! …)
+ * while preserving abbreviations (Dr., e.g., U.S.) and decimal numbers (3.14).
+ */
+export function splitSentencesPreservingAbbreviations(text: string): string[] {
+  const clean = cleanCaptionText(text);
+  if (!clean) return [];
+
+  const parts: string[] = [];
+  let start = 0;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (ch !== '.' && ch !== '?' && ch !== '!' && ch !== '…') continue;
+
+    // Skip ellipsis sequences like "..."
+    if (ch === '.' && (clean[i + 1] === '.' || clean[i - 1] === '.')) continue;
+
+    // Skip decimal numbers like 3.14 or v0.1.1
+    if (ch === '.' && /\d/.test(clean[i - 1] ?? '') && /\d/.test(clean[i + 1] ?? '')) {
+      continue;
+    }
+
+    // Consume optional closing quote/bracket after punctuation
+    let end = i + 1;
+    while (end < clean.length && /["')\]»”]/.test(clean[end])) {
+      end++;
+    }
+
+    // Must be followed by whitespace (not end of string, handled after loop)
+    if (end >= clean.length || clean[end] !== ' ') continue;
+
+    const candidate = clean.slice(start, end).trim();
+    if (!candidate) continue;
+
+    if (ch === '.' && ABBREVIATION_END.test(candidate)) {
+      continue;
+    }
+
+    parts.push(candidate);
+    start = end + 1;
+    i = end;
+  }
+
+  const tail = clean.slice(start).trim();
+  if (tail) {
+    parts.push(tail);
+  }
+
+  return parts;
+}
+
+/**
+ * Uses per-word `segs[].tOffsetMs` (when provided by YouTube ASR) to split multi-sentence
+ * json3 events with exact millisecond precision. Falls back to proportional splitting
+ * when `tOffsetMs` is absent (manual caption tracks).
+ */
+function splitEventSegments(
+  evStartMs: number,
+  evEndMs: number,
+  segs: Json3Segment[],
+): RawCaptionCue[] {
+  const hasOffsets = segs.some(
+    (s) => typeof s.tOffsetMs === 'number' && s.tOffsetMs > 0,
+  );
+
+  if (hasOffsets) {
+    // Build word tokens with accurate startMs
+    const tokens: Array<{ text: string; startMs: number }> = [];
+    for (const seg of segs) {
+      const piece = cleanCaptionText(seg.utf8 ?? '');
+      if (!piece) continue;
+      const offset =
+        typeof seg.tOffsetMs === 'number' && seg.tOffsetMs >= 0
+          ? Math.round(seg.tOffsetMs)
+          : 0;
+      tokens.push({
+        text: piece,
+        startMs: evStartMs + offset,
+      });
+    }
+
+    if (tokens.length === 0) return [];
+
+    // Group tokens into sentence-bounded sub-cues using exact word timestamps
+    const subCues: RawCaptionCue[] = [];
+    let groupText = '';
+    let groupStartMs = tokens[0].startMs;
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      groupText = groupText ? `${groupText} ${tok.text}` : tok.text;
+
+      const isEndOfSentence =
+        /[.!?…]["')\]»”]*$/.test(tok.text) && !ABBREVIATION_END.test(groupText);
+
+      if (isEndOfSentence && i + 1 < tokens.length) {
+        const nextStartMs = Math.max(groupStartMs + 250, tokens[i + 1].startMs);
+        subCues.push({
+          startMs: groupStartMs,
+          endMs: Math.min(evEndMs, nextStartMs),
+          text: groupText.trim(),
+        });
+        groupText = '';
+        groupStartMs = tokens[i + 1].startMs;
+      }
+    }
+
+    if (groupText.trim()) {
+      subCues.push({
+        startMs: groupStartMs,
+        endMs: Math.max(groupStartMs + 250, evEndMs),
+        text: groupText.trim(),
+      });
+    }
+
+    return subCues;
+  }
+
+  // No tOffsetMs (manual captions): split internal sentences proportionally by character length
+  const fullText = cleanCaptionText(segs.map((s) => s.utf8 ?? '').join(''));
+  if (!fullText) return [];
+
+  const sentences = splitSentencesPreservingAbbreviations(fullText);
+  if (sentences.length <= 1) {
+    return [{ startMs: evStartMs, endMs: evEndMs, text: fullText }];
+  }
+
+  const totalChars = sentences.reduce((sum, s) => sum + s.length, 0);
+  const totalDur = Math.max(300, evEndMs - evStartMs);
+  const result: RawCaptionCue[] = [];
+  let cursorMs = evStartMs;
+
+  for (let i = 0; i < sentences.length; i++) {
+    const s = sentences[i];
+    const isLast = i === sentences.length - 1;
+    const sliceDur = isLast
+      ? Math.max(250, evEndMs - cursorMs)
+      : Math.max(250, Math.round((s.length / totalChars) * totalDur));
+    const endMs = isLast ? Math.max(cursorMs + 250, evEndMs) : Math.min(evEndMs, cursorMs + sliceDur);
+
+    result.push({ startMs: cursorMs, endMs, text: s });
+    cursorMs = endMs;
+  }
+
+  return result;
 }
 
 /**
@@ -63,10 +214,8 @@ export function parseJson3(payload: Json3Payload): RawCaptionCue[] {
   for (const ev of events) {
     if (typeof ev.tStartMs !== 'number' || !Array.isArray(ev.segs)) continue;
 
-    // Combine segment strings for this event
-    const joined = ev.segs.map((s) => s.utf8 ?? '').join('');
-    const text = cleanCaptionText(joined);
-    if (!text) continue;
+    const joined = cleanCaptionText(ev.segs.map((s) => s.utf8 ?? '').join(''));
+    if (!joined) continue;
 
     const startMs = Math.max(0, Math.round(ev.tStartMs));
     const durationMs =
@@ -77,12 +226,15 @@ export function parseJson3(payload: Json3Payload): RawCaptionCue[] {
 
     // Deduplicate rolling ASR repeats that start almost at the same time with identical text
     const prev = raw[raw.length - 1];
-    if (prev && prev.text === text && startMs - prev.startMs < 350) {
+    if (prev && prev.text === joined && startMs - prev.startMs < 350) {
       prev.endMs = Math.max(prev.endMs, endMs);
       continue;
     }
 
-    raw.push({ startMs, endMs, text });
+    const parts = splitEventSegments(startMs, endMs, ev.segs);
+    for (const part of parts) {
+      raw.push(part);
+    }
   }
 
   return normalizeRawCues(raw);
@@ -107,11 +259,10 @@ export function parseXmlTimedText(xml: string): RawCaptionCue[] {
     const durMs = dMatch ? Number(dMatch[1]) : 2500;
     const stripped = cleanCaptionText(inner.replace(/<[^>]+>/g, ''));
     if (!stripped) continue;
-    raw.push({
-      startMs,
-      endMs: startMs + Math.max(200, durMs),
-      text: stripped,
-    });
+    const parts = splitEventSegments(startMs, startMs + Math.max(200, durMs), [
+      { utf8: stripped },
+    ]);
+    raw.push(...parts);
   }
 
   if (raw.length > 0) {
@@ -130,11 +281,10 @@ export function parseXmlTimedText(xml: string): RawCaptionCue[] {
     const durMs = durMatch ? Math.round(parseFloat(durMatch[1]) * 1000) : 2500;
     const stripped = cleanCaptionText(inner.replace(/<[^>]+>/g, ''));
     if (!stripped) continue;
-    raw.push({
-      startMs,
-      endMs: startMs + Math.max(200, durMs),
-      text: stripped,
-    });
+    const parts = splitEventSegments(startMs, startMs + Math.max(200, durMs), [
+      { utf8: stripped },
+    ]);
+    raw.push(...parts);
   }
 
   return normalizeRawCues(raw);
@@ -152,8 +302,6 @@ export function normalizeRawCues(cues: RawCaptionCue[]): RawCaptionCue[] {
     const curr = { ...sorted[i] };
     const next = sorted[i + 1];
 
-    // If next cue starts before current ends, trim current end to next.startMs
-    // (preserves clean sequential timeline for YouTube's overlapping ASR windows)
     if (next && next.startMs > curr.startMs && curr.endMs > next.startMs) {
       curr.endMs = next.startMs;
     }

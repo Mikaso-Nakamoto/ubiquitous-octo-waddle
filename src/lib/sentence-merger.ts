@@ -5,17 +5,20 @@ export interface MergeOptions {
   maxChars?: number;
   /** Maximum duration in ms for a single merged cue */
   maxDurationMs?: number;
-  /** Pause gap (ms) between consecutive raw cues that triggers a split */
+  /** Pause gap (ms) between consecutive raw cues that triggers a split (catches speaker cuts) */
   maxGapMs?: number;
   /** Minimum chars before splitting on soft punctuation like comma/semicolon */
   softBreakMinChars?: number;
+  /** Extra linger ms allowed for short cues (<1.6s) ONLY into trailing silence */
+  maxSilenceLingerMs?: number;
 }
 
 const DEFAULT_MERGE_OPTIONS: Required<MergeOptions> = {
-  maxChars: 155,
-  maxDurationMs: 7500,
-  maxGapMs: 1100,
-  softBreakMinChars: 95,
+  maxChars: 92,
+  maxDurationMs: 4400,
+  maxGapMs: 580,
+  softBreakMinChars: 58,
+  maxSilenceLingerMs: 350,
 };
 
 const ABBREVIATION_END =
@@ -23,6 +26,15 @@ const ABBREVIATION_END =
 
 const SENTENCE_END = /[.!?…]["')\]»”]*$/;
 const SOFT_BREAK_END = /[,;:—–-]["')\]»”]*$/;
+
+/**
+ * Computes comfortable Russian reading-speed character budget (~19 CPS Netflix/TED standard)
+ * for a subtitle cue of `durationMs` so LLM translations stay readable at 1x without lagging.
+ */
+export function computeMaxRussianChars(durationMs: number): number {
+  const sec = Math.max(0.8, durationMs / 1000);
+  return Math.min(92, Math.max(28, Math.round(sec * 19)));
+}
 
 /**
  * Removes overlap when a YouTube rolling ASR cue repeats the tail of the previous cue.
@@ -34,12 +46,10 @@ function appendWithoutOverlap(existing: string, incoming: string): string {
   const lowerExisting = existing.toLowerCase();
   const lowerIncoming = incoming.toLowerCase();
 
-  // Exact suffix match (e.g., existing ends with incoming)
   if (lowerExisting.endsWith(lowerIncoming)) {
     return existing;
   }
 
-  // Word-level prefix overlap check (up to 6 words)
   const existingWords = existing.split(/\s+/);
   const incomingWords = incoming.split(/\s+/);
   const maxCheck = Math.min(6, existingWords.length, incomingWords.length);
@@ -66,8 +76,8 @@ function endsWithSentenceBoundary(text: string): boolean {
 }
 
 /**
- * Merges fragmented raw YouTube captions (especially ASR) into clean, complete
- * sentences with accurate start/end timestamps suitable for natural translation.
+ * Merges fragmented raw YouTube captions into crisp, atomic, speaker-aligned sentences
+ * with accurate start/end timestamps and silence-only linger cap.
  */
 export function mergeRawCuesIntoSentences(
   rawCues: RawCaptionCue[],
@@ -101,16 +111,11 @@ export function mergeRawCuesIntoSentences(
     const candidateDurationMs = cue.endMs - accStartMs;
 
     const shouldSplitBefore =
-      // Current accumulator already finishes a sentence
       endsWithSentenceBoundary(accText) ||
-      // Noticeable speech pause
       gapMs >= opts.maxGapMs ||
-      // Exceeds readable length or duration
       candidateText.length > opts.maxChars ||
       candidateDurationMs > opts.maxDurationMs ||
-      // Soft break when already long enough
       (accText.length >= opts.softBreakMinChars && SOFT_BREAK_END.test(accText)) ||
-      // Speaker change marker (e.g. "- Hello" or ">> Speaker:")
       /^(?:>>|- |— )/.test(cue.text);
 
     if (shouldSplitBefore) {
@@ -126,12 +131,27 @@ export function mergeRawCuesIntoSentences(
 
   flush();
 
-  // Final pass: prevent tiny overlaps between consecutive merged cues
-  for (let i = 0; i < merged.length - 1; i++) {
+  // Final pass: clamp overlaps and apply silence-only linger cap for very short cues
+  for (let i = 0; i < merged.length; i++) {
     const curr = merged[i];
     const next = merged[i + 1];
-    if (curr.endMs > next.startMs) {
+
+    if (next && curr.endMs > next.startMs) {
       curr.endMs = Math.max(curr.startMs + 200, next.startMs);
+    }
+
+    const dur = curr.endMs - curr.startMs;
+    if (dur < 1600 && opts.maxSilenceLingerMs > 0) {
+      const targetEnd = curr.endMs + opts.maxSilenceLingerMs;
+      if (next) {
+        // Strictly stop 40ms before the next speaker starts
+        const maxSafeEnd = next.startMs - 40;
+        if (maxSafeEnd > curr.endMs) {
+          curr.endMs = Math.min(targetEnd, maxSafeEnd);
+        }
+      } else {
+        curr.endMs = targetEnd;
+      }
     }
   }
 

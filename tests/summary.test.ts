@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildTimestampedTranscript,
+  formatSummaryMarkdown,
+  formatTimestamp,
+  parseSummaryJson,
+  parseTimestampToSec,
+} from '../src/lib/summary';
+
+describe('summary utilities', () => {
+  it('formats and parses timestamps cleanly', () => {
+    expect(formatTimestamp(8)).toBe('00:08');
+    expect(formatTimestamp(135)).toBe('02:15');
+    expect(formatTimestamp(3665)).toBe('1:01:05');
+
+    expect(parseTimestampToSec(42)).toBe(42);
+    expect(parseTimestampToSec('02:15')).toBe(135);
+    expect(parseTimestampToSec('1:01:05')).toBe(3665);
+  });
+
+  it('builds timestamped transcript and compresses very long videos within char budget', () => {
+    const longCues = Array.from({ length: 400 }, (_, i) => ({
+      startMs: i * 10_000,
+      endMs: (i + 1) * 10_000,
+      text: `Important technical explanation sentence number ${i} about neural networks and prompts.`,
+    }));
+
+    const out = buildTimestampedTranscript(longCues, 2500);
+    expect(out.length).toBeLessThanOrEqual(2500);
+    expect(out).toContain('[00:00]');
+    // Should still reach later parts of the video, not truncate everything after minute 5
+    const lines = out.split('\n');
+    expect(lines.length).toBeGreaterThan(5);
+  });
+
+  it('parses summary JSON including Gemma 4 thinking blocks and string timestamps', () => {
+    const raw = `<|channel>thought
+Planning chapters...
+<channel|>
+\`\`\`json
+{
+  "tldr": "Курс о практической работе с ИИ.",
+  "chapters": [
+    { "timeSec": "02:10", "title": "Четыре навыка", "bullet": "Разбор фреймворка 4D." },
+    { "timeSec": 8, "title": "Знакомство", "bullet": "Кто авторы курса." }
+  ]
+}
+\`\`\``;
+
+    const parsed = parseSummaryJson(raw);
+    expect(parsed.tldr).toBe('Курс о практической работе с ИИ.');
+    expect(parsed.chapters).toEqual([
+      { timeSec: 8, title: 'Знакомство', bullet: 'Кто авторы курса.' },
+      { timeSec: 130, title: 'Четыре навыка', bullet: 'Разбор фреймворка 4D.' },
+    ]);
+  });
+
+  it('formats Markdown export with clickable YouTube timestamp links', () => {
+    const md = formatSummaryMarkdown(
+      {
+        videoId: 'JpGtOfSgR-c',
+        tldr: 'Краткий итог.',
+        chapters: [{ timeSec: 65, title: 'Введение', bullet: 'Цель курса.' }],
+        provider: 'lmstudio',
+        model: 'hy-mt2-7b',
+        createdAt: Date.now(),
+      },
+      'AI Fluency Lesson 1',
+      'https://www.youtube.com/watch?v=JpGtOfSgR-c',
+    );
+
+    expect(md).toContain('# AI Fluency Lesson 1');
+    expect(md).toContain('[01:05](https://www.youtube.com/watch?v=JpGtOfSgR-c&t=65s)');
+    expect(md).toContain('**Введение** — Цель курса.');
+  });
+});

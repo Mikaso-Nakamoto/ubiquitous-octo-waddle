@@ -1,8 +1,8 @@
 {
-  "name": "yt-ru-subs-zen",
-  "version": "0.1.0",
+  "name": "babel-fish-zen",
+  "version": "0.1.1",
   "private": true,
-  "description": "YouTube EN -> RU streaming subtitle translator extension for Zen Browser (Firefox MV3)",
+  "description": "Babel Fish — streaming YouTube EN->RU subtitle translator & AI video summary extension for Zen Browser (Firefox MV3)",
   "type": "module",
   "scripts": {
     "dev": "wxt -b firefox --mv3",

@@ -1,10 +1,16 @@
 import type { OpenAiCompatConfig } from '../../types/settings';
 import {
+  buildSummarySystemPrompt,
+  buildSummaryUserPrompt,
+  parseSummaryJson,
+} from '../summary';
+import {
   buildLlmSystemPrompt,
   buildLlmUserPrompt,
   parseLlmTranslationJson,
   ProviderRateLimitError,
   type ProviderHealthResult,
+  type SummaryGenerationOutput,
   type TranslationBatchInput,
   type TranslationBatchOutput,
   type TranslationProvider,
@@ -44,6 +50,49 @@ export class OpenAiCompatProvider implements TranslationProvider {
     return h;
   }
 
+  private async runChat(
+    systemPrompt: string,
+    userPrompt: string,
+    useJsonObject: boolean,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const res = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({
+        model: this.model,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        ...(useJsonObject ? { response_format: { type: 'json_object' } } : {}),
+      }),
+      signal,
+    });
+
+    if (res.status === 429) {
+      throw new ProviderRateLimitError('API вернул лимит запросов (HTTP 429).');
+    }
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      if (useJsonObject && res.status === 400) {
+        return await this.runChat(systemPrompt, userPrompt, false, signal);
+      }
+      throw new Error(
+        `OpenAI API HTTP ${res.status}${text ? `: ${text.slice(0, 140)}` : ''}`,
+      );
+    }
+
+    const json = (await res.json()) as ChatResponse;
+    const content = json.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error(json.error?.message || 'Пустой ответ от OpenAI-совместимого API');
+    }
+    return content;
+  }
+
   async translateBatch(
     input: TranslationBatchInput,
     signal: AbortSignal,
@@ -53,53 +102,34 @@ export class OpenAiCompatProvider implements TranslationProvider {
     }
 
     const expectedIds = input.items.map((i) => i.id);
-
-    const callOnce = async (useJsonObject: boolean): Promise<string> => {
-      const res = await fetch(`${this.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: this.headers(),
-        body: JSON.stringify({
-          model: this.model,
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: buildLlmSystemPrompt() },
-            { role: 'user', content: buildLlmUserPrompt(input) },
-          ],
-          ...(useJsonObject ? { response_format: { type: 'json_object' } } : {}),
-        }),
-        signal,
-      });
-
-      if (res.status === 429) {
-        throw new ProviderRateLimitError('API вернул лимит запросов (HTTP 429).');
-      }
-
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        if (useJsonObject && res.status === 400) {
-          return await callOnce(false);
-        }
-        throw new Error(`OpenAI API HTTP ${res.status}${text ? `: ${text.slice(0, 140)}` : ''}`);
-      }
-
-      const json = (await res.json()) as ChatResponse;
-      const content = json.choices?.[0]?.message?.content;
-      if (!content) {
-        throw new Error(json.error?.message || 'Пустой ответ от OpenAI-совместимого API');
-      }
-      return content;
-    };
+    const sys = buildLlmSystemPrompt();
+    const usr = buildLlmUserPrompt(input);
 
     try {
-      const content = await callOnce(true);
+      const content = await this.runChat(sys, usr, true, signal);
       const translations = parseLlmTranslationJson(content, expectedIds);
       return { translations, resolvedModel: this.model };
     } catch (err) {
       if (signal.aborted || err instanceof ProviderRateLimitError) throw err;
-      const retry = await callOnce(false);
+      const retry = await this.runChat(sys, usr, false, signal);
       const translations = parseLlmTranslationJson(retry, expectedIds);
       return { translations, resolvedModel: this.model };
     }
+  }
+
+  async summarizeTranscript(
+    input: { videoTitle: string; channelName: string; transcript: string },
+    signal: AbortSignal,
+  ): Promise<SummaryGenerationOutput> {
+    const sys = buildSummarySystemPrompt();
+    const usr = buildSummaryUserPrompt(
+      input.videoTitle,
+      input.channelName,
+      input.transcript,
+    );
+    const content = await this.runChat(sys, usr, true, signal);
+    const parsed = parseSummaryJson(content);
+    return { ...parsed, resolvedModel: this.model };
   }
 
   async healthCheck(signal?: AbortSignal): Promise<ProviderHealthResult> {
@@ -117,7 +147,7 @@ export class OpenAiCompatProvider implements TranslationProvider {
         return {
           ok: true,
           resolvedModel: this.model,
-          message: `Соединение успешно · модель: ${this.model}`,
+          message: `Соединение успешно · ${this.model}`,
         };
       }
       if (res.status === 401 || res.status === 403) {

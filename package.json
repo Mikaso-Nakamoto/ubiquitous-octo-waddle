@@ -1,0 +1,26 @@
+{
+  "name": "yt-ru-subs-zen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "YouTube EN -> RU streaming subtitle translator extension for Zen Browser (Firefox MV3)",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt -b firefox --mv3",
+    "build": "wxt build -b firefox --mv3",
+    "build:chrome": "wxt build -b chrome",
+    "zip": "wxt zip -b firefox --mv3",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^120.0.0",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4",
+    "wxt": "^0.20.7"
+  }
+}

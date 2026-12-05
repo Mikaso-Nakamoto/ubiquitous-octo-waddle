@@ -1,0 +1,88 @@
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_STORAGE_KEY,
+  type ExtensionSettings,
+} from '../types/settings';
+
+function mergeSettings(raw: unknown): ExtensionSettings {
+  if (!raw || typeof raw !== 'object') {
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+  const obj = raw as Partial<ExtensionSettings>;
+  return {
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_SETTINGS.enabled,
+    bgOpacity:
+      typeof obj.bgOpacity === 'number' && Number.isFinite(obj.bgOpacity)
+        ? Math.min(1, Math.max(0, obj.bgOpacity))
+        : DEFAULT_SETTINGS.bgOpacity,
+    provider:
+      obj.provider === 'google' ||
+      obj.provider === 'lmstudio' ||
+      obj.provider === 'openai' ||
+      obj.provider === 'gemini'
+        ? obj.provider
+        : DEFAULT_SETTINGS.provider,
+    lmstudio: {
+      baseUrl: obj.lmstudio?.baseUrl?.trim() || DEFAULT_SETTINGS.lmstudio.baseUrl,
+      model: obj.lmstudio?.model?.trim() || DEFAULT_SETTINGS.lmstudio.model,
+    },
+    openai: {
+      baseUrl: obj.openai?.baseUrl?.trim() || DEFAULT_SETTINGS.openai.baseUrl,
+      apiKey: obj.openai?.apiKey ?? DEFAULT_SETTINGS.openai.apiKey,
+      model: obj.openai?.model?.trim() || DEFAULT_SETTINGS.openai.model,
+    },
+    gemini: {
+      apiKey: obj.gemini?.apiKey ?? DEFAULT_SETTINGS.gemini.apiKey,
+      model: obj.gemini?.model?.trim() || DEFAULT_SETTINGS.gemini.model,
+    },
+  };
+}
+
+export async function loadSettings(): Promise<ExtensionSettings> {
+  const result = await browser.storage.local.get(SETTINGS_STORAGE_KEY);
+  return mergeSettings(result[SETTINGS_STORAGE_KEY]);
+}
+
+export async function saveSettings(
+  patch: Partial<ExtensionSettings>,
+): Promise<ExtensionSettings> {
+  const current = await loadSettings();
+  const next: ExtensionSettings = mergeSettings({
+    ...current,
+    ...patch,
+    lmstudio: { ...current.lmstudio, ...(patch.lmstudio ?? {}) },
+    openai: { ...current.openai, ...(patch.openai ?? {}) },
+    gemini: { ...current.gemini, ...(patch.gemini ?? {}) },
+  });
+  await browser.storage.local.set({ [SETTINGS_STORAGE_KEY]: next });
+  return next;
+}
+
+export function subscribeSettings(
+  callback: (settings: ExtensionSettings) => void,
+): () => void {
+  const listener = (
+    changes: Record<string, { newValue?: unknown }>,
+    areaName: string,
+  ) => {
+    if (areaName !== 'local') return;
+    if (SETTINGS_STORAGE_KEY in changes) {
+      callback(mergeSettings(changes[SETTINGS_STORAGE_KEY].newValue));
+    }
+  };
+  browser.storage.onChanged.addListener(listener);
+  return () => browser.storage.onChanged.removeListener(listener);
+}
+
+export function getModelKeyForSettings(settings: ExtensionSettings): string {
+  switch (settings.provider) {
+    case 'google':
+      return 'google-free';
+    case 'lmstudio':
+      return `lmstudio:${settings.lmstudio.model || 'auto'}`;
+    case 'openai':
+      return `openai:${settings.openai.model || 'default'}`;
+    case 'gemini':
+      return `gemini:${settings.gemini.model || 'default'}`;
+  }
+}

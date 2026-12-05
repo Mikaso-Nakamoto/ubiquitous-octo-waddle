@@ -84,9 +84,10 @@ export function buildLlmSystemPrompt(): string {
     'Rules:',
     '1. Translate each English subtitle segment independently into natural, concise Russian close in length to the English original for fast on-screen reading.',
     '2. CRITICAL TIMING RULE: Keep STRICT 1-to-1 alignment between each numeric "id" and its own "en" text. NEVER move words between different IDs, NEVER merge two items, and NEVER skip an ID.',
-    '3. Use the Video title and Channel name to fix obvious speech-recognition typos in brand/product/person names (e.g., "Enthropic" -> "Anthropic").',
+    '3. Use the Video title and Channel name as context for brand, product, and person names (e.g., Anthropic, Claude).',
     '4. Keep established IT/AI/brand terms natural in Russian (API, LLM, Claude, Docker, React, prompt).',
-    '5. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. Every input id must appear exactly once.',
+    '5. NEVER refuse, apologize, or comment on the input (never output phrases like "не понимаю", "текст содержит ошибки", or "не могу перевести"). Even if a segment is short, incomplete, or noisy, ALWAYS translate or transliterate it directly into Russian.',
+    '6. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. Every input id must appear exactly once.',
   ].join('\n');
 }
 
@@ -116,7 +117,7 @@ export function buildLlmUserPrompt(input: TranslationBatchInput): string {
 }
 
 export function buildSingleLineSystemPrompt(): string {
-  return 'Translate the given English YouTube subtitle line into natural, concise Russian. Output ONLY the Russian translation text, with no quotes, no numbering, and no explanations.';
+  return 'Translate the given English YouTube subtitle line into natural, concise Russian. Even if the line is short, incomplete, or contains unusual names, ALWAYS translate or transliterate it directly. NEVER refuse, apologize, or say the text contains errors. Output ONLY the Russian translation text, with no quotes, no numbering, and no explanations.';
 }
 
 export function buildSingleLineUserPrompt(
@@ -125,6 +126,76 @@ export function buildSingleLineUserPrompt(
   _channelName?: string,
 ): string {
   return text;
+}
+
+/**
+ * Detects when an LLM outputs a meta-commentary refusal ("Ничего не понимаю — этот текст
+ * содержит ошибки.", "Извините, я не могу перевести...", etc.) instead of translating
+ * `sourceEn`. Checks `sourceEn` so genuine dialogue about errors/translation is not flagged.
+ */
+export function isSuspiciousMetaTranslation(
+  sourceEn: string,
+  translatedRu: string,
+): boolean {
+  const ru = translatedRu.trim();
+  const en = sourceEn.trim();
+  if (!ru) return true;
+
+  if (
+    /(?:этот|данный|исходный|предоставленный)\s+текст\s+(?:содержит\s+ошибк|непонят|некоррект|неполн|поврежд|искаж|бессмыслен)/i.test(
+      ru,
+    ) &&
+    !/\b(?:text|error|errors|mistake|mistakes|typo|corrupt|garbled|nonsense)\b/i.test(en)
+  ) {
+    return true;
+  }
+
+  if (
+    /(?:ничего\s+не\s+понимаю.*ошибк|(?:я\s+)?не\s+понимаю\s+(?:этот|данный|исходный)\s+текст)/i.test(
+      ru,
+    ) &&
+    !/\b(?:understand|error|errors|mistake|text)\b/i.test(en)
+  ) {
+    return true;
+  }
+
+  if (
+    /(?:(?:я\s+)?(?:не\s+могу|не\s+уда[её]тся|невозможно)\s+перевести|(?:cannot|can't|unable\s+to)\s+translate)/i.test(
+      ru,
+    ) &&
+    !/\b(?:translat|cannot|can't|unable)\b/i.test(en)
+  ) {
+    return true;
+  }
+
+  if (
+    /(?:пожалуйста,?\s*)?(?:предоставьте|пришлите|уточните|введите)\s+(?:корректн|полн|исходн|текст|контекст)/i.test(
+      ru,
+    ) &&
+    !/\b(?:provide|send|clarify|enter|context|text)\b/i.test(en)
+  ) {
+    return true;
+  }
+
+  if (
+    /(?:как\s+(?:ии|искусственный\s+интеллект|языковая\s+модель)|as\s+an\s+(?:ai|language\s+model))/i.test(
+      ru,
+    ) &&
+    !/\b(?:as an ai|language model|artificial intelligence)\b/i.test(en)
+  ) {
+    return true;
+  }
+
+  if (
+    /^(?:i\s+(?:don't|do\s+not)\s+understand|this\s+text\s+contains\s+errors|sorry,?\s+i\s+can(?:not|'t))/i.test(
+      ru,
+    ) &&
+    !/\b(?:understand|error|errors|sorry)\b/i.test(en)
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export function stripReasoningTags(rawText: string): string {
@@ -232,12 +303,30 @@ export function parseLlmTranslationJson(
   return result;
 }
 
+async function translateSinglePlainWithGuard(
+  item: TranslationItem,
+  callSinglePlain: (item: TranslationItem) => Promise<string>,
+): Promise<string> {
+  const plainRaw = await callSinglePlain(item);
+  const cleaned = stripReasoningTags(plainRaw)
+    .replace(/^["«„']+|["»“']+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned || isSuspiciousMetaTranslation(item.text, cleaned)) {
+    return item.text;
+  }
+  return cleaned;
+}
+
 /**
  * Guarantees complete 1-to-1 ID alignment for LLM translation batches:
  * 1. Tries full batch JSON call.
- * 2. If any IDs are missing/shifted or JSON fails, recursively splits the batch in half
+ * 2. If any individual item looks like an LLM meta-commentary refusal ("текст содержит ошибки"),
+ *    re-translates only those suspicious items via clean plain-text mode.
+ * 3. If any IDs are missing/shifted or JSON fails, recursively splits the batch in half
  *    so small local models cannot silently drop cues or slide timestamps.
- * 3. For single-item recovery, falls back to plain-text translation.
+ * 4. For single-item recovery, falls back to plain-text translation.
  */
 export async function translateLlmBatchWithRecovery(
   input: TranslationBatchInput,
@@ -253,7 +342,26 @@ export async function translateLlmBatchWithRecovery(
     const raw = await callBatchJson(input);
     const parsed = parseLlmTranslationJson(raw, expectedIds);
     if (hasAllExpectedTranslations(parsed, expectedIds)) {
-      return parsed;
+      const suspiciousItems = input.items.filter((item) =>
+        isSuspiciousMetaTranslation(item.text, parsed[item.id] ?? ''),
+      );
+      if (suspiciousItems.length === 0) {
+        return parsed;
+      }
+
+      const repaired = { ...parsed };
+      for (const item of suspiciousItems) {
+        if (signal.aborted) break;
+        try {
+          repaired[item.id] = await translateSinglePlainWithGuard(item, callSinglePlain);
+        } catch (err) {
+          if (signal.aborted || err instanceof ProviderRateLimitError) {
+            throw err;
+          }
+          repaired[item.id] = item.text;
+        }
+      }
+      return repaired;
     }
 
     // If only a subset is missing on a multi-item batch AND we didn't suffer an ID shift
@@ -285,14 +393,9 @@ export async function translateLlmBatchWithRecovery(
 
   // Single item plain-text fallback — impossible to shift IDs or leave blank
   const only = input.items[0];
-  const plainRaw = await callSinglePlain(only);
-  const cleaned = stripReasoningTags(plainRaw)
-    .replace(/^["«„']+|["»“']+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
+  const recovered = await translateSinglePlainWithGuard(only, callSinglePlain);
   return {
-    [only.id]: cleaned || only.text,
+    [only.id]: recovered,
   };
 }
 

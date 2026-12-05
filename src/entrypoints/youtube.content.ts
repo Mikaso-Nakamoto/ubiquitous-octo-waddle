@@ -629,7 +629,7 @@ class YouTubeSubtitleController {
 
     this.cues = merged;
     const fp = computeCuesFingerprint(merged);
-    this.trackKey = `${msg.lang}:${msg.kind || 'manual'}:v2:${fp}`;
+    this.trackKey = `${msg.lang}:${msg.kind || 'manual'}:v3:${fp}`;
     this.summaryPanel.onTranscriptUpdated();
     void this.rebindChunksForCurrentProvider();
   }
@@ -657,7 +657,7 @@ class YouTubeSubtitleController {
     const merged = mergeRawCuesIntoSentences(msg.cues);
     this.cues = merged;
     const fp = computeCuesFingerprint(merged);
-    this.trackKey = `en:transcript:v2:${fp}`;
+    this.trackKey = `en:transcript:v3:${fp}`;
     if (this.cues.length > 0) {
       void this.rebindChunksForCurrentProvider();
     }

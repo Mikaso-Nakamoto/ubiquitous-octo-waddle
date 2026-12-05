@@ -163,6 +163,26 @@ export function mergeRawCuesIntoSentences(
   for (let i = 1; i < rawCues.length; i++) {
     const cue = rawCues[i];
     const gapMs = cue.startMs - accEndMs;
+
+    // Skip rolling-ASR duplicate tail cues (e.g. "...at Anthropic." immediately followed by "Anthropic.")
+    const normAcc = accText.trim().toLowerCase();
+    const normCue = cue.text.trim().toLowerCase();
+    const normAccBare = normAcc.replace(/[.!?…]+$/, '');
+    const normCueBare = normCue.replace(/[.!?…]+$/, '');
+    const isExactTrailingDup =
+      normCue.length > 0 &&
+      gapMs <= 350 &&
+      (normAcc === normCue || normAcc.endsWith(` ${normCue}`));
+    const isBareTrailingDup =
+      normCueBare.length > 0 &&
+      gapMs <= 200 &&
+      normCueBare.split(/\s+/).length <= 3 &&
+      (normAccBare === normCueBare || normAccBare.endsWith(` ${normCueBare}`));
+    if (isExactTrailingDup || isBareTrailingDup) {
+      accEndMs = Math.max(accEndMs, cue.endMs);
+      continue;
+    }
+
     const candidateText = appendWithoutOverlap(accText, cue.text);
     const candidateDurationMs = cue.endMs - accStartMs;
 

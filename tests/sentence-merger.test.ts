@@ -125,4 +125,26 @@ describe('sentence-merger', () => {
     expect(merged).toHaveLength(2);
     expect(merged[1].text).toBe('>> It intercepts timedtext.');
   });
+
+  it('drops immediate rolling-ASR duplicate tail cues while keeping intentional repeats after a pause', () => {
+    const raw = [
+      {
+        startMs: 12000,
+        endMs: 14900,
+        text: "I'm Maggie Vo on the education research team at Anthropic.",
+      },
+      { startMs: 15000, endMs: 15400, text: 'Anthropic.' },
+      { startMs: 17000, endMs: 17600, text: 'Yes.' },
+      { startMs: 18200, endMs: 18800, text: 'Yes.' },
+    ];
+
+    const merged = mergeRawCuesIntoSentences(raw);
+    expect(merged).toHaveLength(3);
+    expect(merged[0].text).toBe(
+      "I'm Maggie Vo on the education research team at Anthropic.",
+    );
+    expect(merged[0].endMs).toBe(15400);
+    expect(merged[1].text).toBe('Yes.');
+    expect(merged[2].text).toBe('Yes.');
+  });
 });

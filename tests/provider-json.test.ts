@@ -4,6 +4,7 @@ import {
   parseMarkedBatch,
 } from '../src/lib/providers/google-translate';
 import {
+  isSuspiciousMetaTranslation,
   parseLlmTranslationJson,
   translateLlmBatchWithRecovery,
 } from '../src/lib/providers/types';
@@ -140,5 +141,89 @@ Let me translate these two lines naturally.
       20: 'Первое предложение.',
       21: 'Второе предложение.',
     });
+  });
+
+  it('detects LLM refusal/meta-commentary hallucinations without false positives on real dialogue', () => {
+    expect(
+      isSuspiciousMetaTranslation(
+        "I'm Rick Dakan, Professor at Ringling College.",
+        'Ничего не понимаю — этот текст содержит ошибки.',
+      ),
+    ).toBe(true);
+    expect(
+      isSuspiciousMetaTranslation(
+        'And I work at Anthropic.',
+        'Извините, я не могу перевести этот фрагмент.',
+      ),
+    ).toBe(true);
+    // Genuine dialogue actually talking about errors must NOT be flagged
+    expect(
+      isSuspiciousMetaTranslation(
+        "I don't understand, this text contains errors.",
+        'Ничего не понимаю — этот текст содержит ошибки.',
+      ),
+    ).toBe(false);
+    expect(
+      isSuspiciousMetaTranslation(
+        "I'm Rick Dakan, Professor at Ringling College.",
+        'Я Рик Дэйкон, профессор колледжа Ринглинга.',
+      ),
+    ).toBe(false);
+  });
+
+  it('auto-repairs only the hallucinated refusal cue in a batch via plain-text retry', async () => {
+    const controller = new AbortController();
+    const plainRetriedIds: number[] = [];
+
+    const translations = await translateLlmBatchWithRecovery(
+      {
+        videoTitle: 'AI Fluency',
+        items: [
+          { id: 1, text: "I'm Rick Dakan." },
+          { id: 2, text: "I'm Joe Feller from University College Cork." },
+          { id: 3, text: "I'm Maggie Vo at Anthropic." },
+        ],
+        previousContext: [],
+      },
+      controller.signal,
+      async () =>
+        JSON.stringify({
+          translations: [
+            { id: 1, ru: 'Меня зовут Рик Дэйкон.' },
+            { id: 2, ru: 'Ничего не понимаю — этот текст содержит ошибки.' },
+            { id: 3, ru: 'Я Мэгги Во из Anthropic.' },
+          ],
+        }),
+      async (item) => {
+        plainRetriedIds.push(item.id);
+        return 'Я Джо Феллер из Университетского колледжа Корка.';
+      },
+    );
+
+    expect(plainRetriedIds).toEqual([2]);
+    expect(translations).toEqual({
+      1: 'Меня зовут Рик Дэйкон.',
+      2: 'Я Джо Феллер из Университетского колледжа Корка.',
+      3: 'Я Мэгги Во из Anthropic.',
+    });
+  });
+
+  it('falls back to original English text if even single-line retry outputs a refusal', async () => {
+    const controller = new AbortController();
+    const translations = await translateLlmBatchWithRecovery(
+      {
+        videoTitle: 'AI Fluency',
+        items: [{ id: 5, text: 'Professor at Ringling College.' }],
+        previousContext: [],
+      },
+      controller.signal,
+      async () =>
+        JSON.stringify({
+          translations: [{ id: 5, ru: 'Этот текст содержит ошибки и непонятен.' }],
+        }),
+      async () => 'Ничего не понимаю — этот текст содержит ошибки.',
+    );
+
+    expect(translations).toEqual({ 5: 'Professor at Ringling College.' });
   });
 });

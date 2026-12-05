@@ -71,6 +71,10 @@ interface ChatCompletionsResponse {
   error?: { message?: string };
 }
 
+function isDedicatedMtModel(modelName: string): boolean {
+  return /(?:hy-mt|hunyuan-mt|madlad|nllb|towerinstruct)/i.test(modelName);
+}
+
 const detectedModelCache = new Map<string, { model: string; fetchedAt: number }>();
 const MODEL_CACHE_TTL_MS = 8000;
 
@@ -147,12 +151,19 @@ export class LmStudioProvider implements TranslationProvider {
 
   private async runChat(
     model: string,
-    systemPrompt: string,
+    systemPrompt: string | null,
     userPrompt: string,
     jsonSchema: unknown | null,
     signal: AbortSignal,
     timeoutMs: number,
   ): Promise<string> {
+    const messages = systemPrompt
+      ? [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ]
+      : [{ role: 'user', content: userPrompt }];
+
     const callOnce = async (useSchema: boolean): Promise<string> => {
       const { signal: sig, cleanup } = combineSignals(signal, timeoutMs);
       try {
@@ -163,10 +174,7 @@ export class LmStudioProvider implements TranslationProvider {
             model,
             temperature: 0.15,
             stream: false,
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
+            messages,
             ...(useSchema && jsonSchema
               ? {
                   response_format: {
@@ -213,6 +221,7 @@ export class LmStudioProvider implements TranslationProvider {
 
     const model = await this.resolveModel(signal);
     const sys = buildLlmSystemPrompt();
+    const dedicatedMt = isDedicatedMtModel(model);
 
     const translations = await translateLlmBatchWithRecovery(
       input,
@@ -227,14 +236,23 @@ export class LmStudioProvider implements TranslationProvider {
           60000,
         ),
       (item) =>
-        this.runChat(
-          model,
-          buildSingleLineSystemPrompt(),
-          buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
-          null,
-          signal,
-          45000,
-        ),
+        dedicatedMt
+          ? this.runChat(
+              model,
+              null,
+              `Translate the following segment into Russian, without additional explanation.\n\n${item.text}`,
+              null,
+              signal,
+              45000,
+            )
+          : this.runChat(
+              model,
+              buildSingleLineSystemPrompt(),
+              buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
+              null,
+              signal,
+              45000,
+            ),
     );
 
     return { translations, resolvedModel: model };

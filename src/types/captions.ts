@@ -45,6 +45,7 @@ export interface SummaryChapter {
 export interface VideoSummary {
   videoId: string;
   tldr: string;
+  takeaways?: string[];
   chapters: SummaryChapter[];
   provider: string;
   model: string;

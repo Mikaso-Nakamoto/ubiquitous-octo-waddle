@@ -34,6 +34,7 @@ import type { ExtensionSettings } from '../types/settings';
 import { SubtitleOverlay } from '../ui/overlay';
 import { PlayerToggleButton } from '../ui/player-button';
 import { PlayerSettingsMenu } from '../ui/player-menu';
+import { SummaryPanel } from '../ui/summary-panel';
 
 function getWatchVideoId(): string | null {
   if (location.pathname !== '/watch') return null;
@@ -77,6 +78,7 @@ class YouTubeSubtitleController {
   private overlay = new SubtitleOverlay();
   private playerBtn: PlayerToggleButton;
   private playerMenu: PlayerSettingsMenu;
+  private summaryPanel: SummaryPanel;
 
   private currentVideoId: string | null = null;
   private currentVideoTitle = '';
@@ -112,27 +114,27 @@ class YouTubeSubtitleController {
       () => void this.toggleEnabled(),
     );
 
-    this.playerMenu = new PlayerSettingsMenu({
-      getSettings: () => this.settings,
-      updateSettings: async (patch) => {
-        const next = await saveSettings(patch);
-        this.handleSettingsChanged(next);
-        return next;
-      },
-      getStatus: () => this.getStatusSnapshot(),
-      seekTo: (timeSec) => {
-        if (this.videoEl && Number.isFinite(timeSec)) {
-          this.videoEl.currentTime = Math.max(0, timeSec);
-          if (this.videoEl.paused) {
-            void this.videoEl.play().catch(() => {});
-          }
+    const seekVideo = (timeSec: number) => {
+      if (this.videoEl && Number.isFinite(timeSec)) {
+        this.videoEl.currentTime = Math.max(0, timeSec);
+        this.renderCurrentSubtitle();
+        this.summaryPanel.syncPlaybackTime(this.videoEl.currentTime);
+        if (this.videoEl.paused) {
+          void this.videoEl.play().catch(() => {});
         }
+      }
+    };
+
+    this.summaryPanel = new SummaryPanel({
+      getSettings: () => this.settings,
+      getStatus: () => this.getStatusSnapshot(),
+      getCues: () => this.cues,
+      getCurrentTimeSec: () => this.videoEl?.currentTime ?? 0,
+      ensureTranscriptLoaded: async () => {
+        await this.getTranscriptForSummary();
+        return this.cues;
       },
-      testConnection: (settings) =>
-        sendRuntimeMessage<HealthCheckResponse>({
-          type: 'HEALTH_CHECK',
-          settings,
-        }),
+      seekTo: seekVideo,
       getCachedSummary: (videoId, settings) =>
         sendRuntimeMessage<VideoSummary | null>({
           type: 'GET_CACHED_SUMMARY',
@@ -157,8 +159,25 @@ class YouTubeSubtitleController {
           forceRefresh,
         });
       },
+    });
+
+    this.playerMenu = new PlayerSettingsMenu({
+      getSettings: () => this.settings,
+      updateSettings: async (patch) => {
+        const next = await saveSettings(patch);
+        this.handleSettingsChanged(next);
+        return next;
+      },
+      getStatus: () => this.getStatusSnapshot(),
+      openSummaryWorkspace: (tab) => this.summaryPanel.openWorkspace(tab),
+      testConnection: (settings) =>
+        sendRuntimeMessage<HealthCheckResponse>({
+          type: 'HEALTH_CHECK',
+          settings,
+        }),
       clearCache: async () => {
         await sendRuntimeMessage({ type: 'CLEAR_CACHE' });
+        this.summaryPanel.resetForNewVideo(this.currentVideoId);
       },
       onOpenChange: (open) => {
         this.playerBtn.setMenuOpen(open);
@@ -185,6 +204,7 @@ class YouTubeSubtitleController {
         this.attachToPlayer();
       } else if (vid && this.playerEl) {
         this.playerBtn.mount(this.playerEl);
+        this.summaryPanel.ensureMounted();
       }
     }, 1500);
 
@@ -351,6 +371,7 @@ class YouTubeSubtitleController {
       this.overlay.unmount();
       this.playerBtn.unmount();
       this.playerMenu.unmount();
+      this.summaryPanel.unmount();
       this.playerEl = null;
       return;
     }
@@ -362,6 +383,7 @@ class YouTubeSubtitleController {
     this.resetVideoState();
     this.currentVideoId = videoId;
     this.sessionSeq++;
+    this.summaryPanel.resetForNewVideo(videoId);
 
     this.attachToPlayer();
 
@@ -425,6 +447,7 @@ class YouTubeSubtitleController {
       this.overlay.setVisible(this.settings.enabled);
       this.playerBtn.mount(player);
       this.playerMenu.mount(player);
+      this.summaryPanel.mount(player);
 
       this.attachVideoListeners(video);
       this.syncPlayerButton();
@@ -435,6 +458,9 @@ class YouTubeSubtitleController {
 
   private onVideoTimeUpdate = () => {
     this.renderCurrentSubtitle();
+    if (this.videoEl) {
+      this.summaryPanel.syncPlaybackTime(this.videoEl.currentTime);
+    }
     if (this.settings.enabled && this.chunks.length > 0 && !this.usedYoutubeFallback) {
       this.scheduleLookahead();
     }
@@ -442,6 +468,9 @@ class YouTubeSubtitleController {
 
   private onVideoSeeked = () => {
     this.renderCurrentSubtitle();
+    if (this.videoEl) {
+      this.summaryPanel.syncPlaybackTime(this.videoEl.currentTime);
+    }
     if (!this.settings.enabled || this.chunks.length === 0 || this.usedYoutubeFallback) return;
     this.abortOutOfWindowRequests();
     this.scheduleLookahead();
@@ -601,6 +630,7 @@ class YouTubeSubtitleController {
     this.cues = merged;
     const fp = computeCuesFingerprint(merged);
     this.trackKey = `${msg.lang}:${msg.kind || 'manual'}:v2:${fp}`;
+    this.summaryPanel.onTranscriptUpdated();
     void this.rebindChunksForCurrentProvider();
   }
 
@@ -683,11 +713,15 @@ class YouTubeSubtitleController {
       // Cache read error is non-fatal
     }
 
-    if (!this.settings.enabled) return;
+    if (!this.settings.enabled) {
+      this.summaryPanel.onTranscriptUpdated();
+      return;
+    }
 
     this.overlay.setNativeCaptionsHidden(true);
     this.overlay.setVisible(true);
     this.renderCurrentSubtitle();
+    this.summaryPanel.onTranscriptUpdated();
     this.scheduleLookahead();
   }
 
@@ -785,6 +819,7 @@ class YouTubeSubtitleController {
         this.translatedChunks.add(chunkIndex);
         this.renderCurrentSubtitle();
         this.playerMenu.syncFromState();
+        this.summaryPanel.onTranscriptUpdated();
       } else if (!response.aborted) {
         const nextFail = (this.failedChunks.get(chunkIndex) ?? 0) + 1;
         this.failedChunks.set(chunkIndex, nextFail);

@@ -21,6 +21,7 @@ export interface TranslationBatchOutput {
 
 export interface SummaryGenerationOutput {
   tldr: string;
+  takeaways?: string[];
   chapters: SummaryChapter[];
   resolvedModel: string;
 }

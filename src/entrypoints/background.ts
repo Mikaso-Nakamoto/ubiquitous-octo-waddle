@@ -348,6 +348,7 @@ async function handleGenerateSummary(
     const summary: VideoSummary = {
       videoId: req.videoId,
       tldr: out.tldr,
+      takeaways: out.takeaways,
       chapters: out.chapters,
       provider: providerId,
       model: out.resolvedModel,

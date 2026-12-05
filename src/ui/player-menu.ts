@@ -1,25 +1,14 @@
-import { formatSummaryMarkdown, formatTimestamp } from '../lib/summary';
-import type { VideoSummary } from '../types/captions';
-import type {
-  GenerateSummaryResponse,
-  HealthCheckResponse,
-  TabVideoStatus,
-} from '../types/messages';
+import type { HealthCheckResponse, TabVideoStatus } from '../types/messages';
 import type { ExtensionSettings, ProviderId } from '../types/settings';
 
-type MenuView = 'main' | 'engine' | 'summary';
+type MenuView = 'main' | 'engine';
 
 export interface PlayerMenuCallbacks {
   getSettings: () => ExtensionSettings;
   updateSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
   getStatus: () => TabVideoStatus;
-  seekTo: (timeSec: number) => void;
+  openSummaryWorkspace: (tab: 'summary' | 'transcript') => void;
   testConnection: (settings: ExtensionSettings) => Promise<HealthCheckResponse>;
-  getCachedSummary: (
-    videoId: string,
-    settings: ExtensionSettings,
-  ) => Promise<VideoSummary | null>;
-  generateSummary: (forceRefresh: boolean) => Promise<GenerateSummaryResponse>;
   clearCache: () => Promise<void>;
   onOpenChange?: (open: boolean) => void;
 }
@@ -54,7 +43,7 @@ const MENU_CSS = `
   right: 12px;
   bottom: 62px;
   width: 304px;
-  max-height: min(440px, calc(100% - 88px));
+  max-height: min(420px, calc(100% - 88px));
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -71,7 +60,7 @@ const MENU_CSS = `
   transform: translateY(6px) scale(0.985);
   pointer-events: none;
   visibility: hidden;
-  transition: opacity 130ms ease, transform 130ms ease, width 150ms ease, visibility 130ms;
+  transition: opacity 130ms ease, transform 130ms ease, visibility 130ms;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -80,10 +69,6 @@ const MENU_CSS = `
   transform: translateY(0) scale(1);
   pointer-events: auto;
   visibility: visible;
-}
-
-.panel.wide {
-  width: 336px;
 }
 
 .hidden {
@@ -95,11 +80,8 @@ const MENU_CSS = `
   flex-direction: column;
   padding: 8px 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
 
-/* Native YouTube settings row style */
 .row {
   display: flex;
   align-items: center;
@@ -175,7 +157,6 @@ const MENU_CSS = `
   opacity: 0.75;
 }
 
-/* Toggle switch (matches YouTube's pill switch in image-21) */
 .yt-switch {
   position: relative;
   width: 36px;
@@ -207,7 +188,6 @@ const MENU_CSS = `
   transform: translateX(16px);
 }
 
-/* Opacity inline slider row */
 .slider-wrap {
   display: flex;
   align-items: center;
@@ -233,7 +213,6 @@ input[type="range"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* Divider + status footer */
 .divider {
   height: 1px;
   margin: 4px 14px;
@@ -267,7 +246,6 @@ input[type="range"] {
   text-overflow: ellipsis;
 }
 
-/* Submenu header (matches YouTube's ‹ Back header) */
 .sub-head {
   display: flex;
   align-items: center;
@@ -298,29 +276,6 @@ input[type="range"] {
   background: rgba(255, 255, 255, 0.1);
 }
 
-.head-actions {
-  display: flex;
-  gap: 5px;
-}
-
-.mini-btn {
-  border: none;
-  border-radius: 7px;
-  padding: 4px 8px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #f4f4f5;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 110ms ease;
-}
-
-.mini-btn:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-/* Engine submenu body */
 .sub-body {
   display: flex;
   flex-direction: column;
@@ -386,16 +341,6 @@ input[type="range"] {
   cursor: wait;
 }
 
-.action-btn.amber {
-  background: #f59e0b;
-  color: #16130e;
-  font-weight: 600;
-}
-
-.action-btn.amber:hover:not(:disabled) {
-  background: #fbbf24;
-}
-
 .notice {
   font-size: 11.5px;
   padding: 7px 9px;
@@ -412,104 +357,6 @@ input[type="range"] {
   background: rgba(248, 113, 113, 0.16);
   color: #fca5a5;
 }
-
-/* Summary submenu */
-.sum-loading {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 10px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.shimmer {
-  height: 10px;
-  border-radius: 5px;
-  background: linear-gradient(90deg, rgba(255,255,255,0.08) 25%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.08) 75%);
-  background-size: 200% 100%;
-  animation: bfShimmer 1.3s ease-in-out infinite;
-}
-
-.w-85 { width: 85%; }
-.w-60 { width: 60%; }
-
-@keyframes bfShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-.loading-caption {
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.tldr {
-  margin: 0;
-  padding: 9px 10px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.07);
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.9);
-  line-height: 1.44;
-}
-
-.chapters {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.chapter {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
-  border: none;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 110ms ease;
-}
-
-.chapter:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.ts-pill {
-  flex-shrink: 0;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(245, 158, 11, 0.22);
-  color: #fcd34d;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 600;
-  margin-top: 1px;
-}
-
-.ch-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.ch-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.ch-bullet {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.65);
-  line-height: 1.35;
-}
 `;
 
 export class PlayerSettingsMenu {
@@ -520,14 +367,12 @@ export class PlayerSettingsMenu {
   private panelEl: HTMLDivElement | null = null;
 
   private isOpen = false;
-  private activeSummary: VideoSummary | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   private onDocPointerDown = (e: Event) => {
     if (!this.isOpen) return;
     const path = e.composedPath();
     if (this.hostEl && path.includes(this.hostEl)) return;
-    // Let the RU button's own click handler toggle cleanly
     for (const target of path) {
       if (target instanceof HTMLElement && target.id === 'yt-ru-subs-player-btn') {
         return;
@@ -588,11 +433,9 @@ export class PlayerSettingsMenu {
     this.panelEl = null;
     this.playerEl = null;
     this.isOpen = false;
-    this.activeSummary = null;
   }
 
   resetForNewVideo(): void {
-    this.activeSummary = null;
     if (this.isOpen) {
       this.close();
     }
@@ -608,7 +451,6 @@ export class PlayerSettingsMenu {
 
   open(initialView: MenuView = 'main'): void {
     if (!this.panelEl) return;
-    // Close YouTube's native settings popup if it's currently open
     const ytSettings = this.playerEl?.querySelector<HTMLElement>('.ytp-settings-menu');
     if (ytSettings && ytSettings.style.display !== 'none') {
       const gearBtn = this.playerEl?.querySelector<HTMLButtonElement>('.ytp-settings-button');
@@ -650,7 +492,6 @@ export class PlayerSettingsMenu {
       engineVal.textContent = formatEngineShort(settings, status.resolvedModel);
     }
 
-    // Status bar
     const dot = this.q<HTMLSpanElement>('#bf-dot');
     const statusText = this.q<HTMLSpanElement>('#bf-status');
     if (dot && statusText) {
@@ -679,7 +520,6 @@ export class PlayerSettingsMenu {
       statusText.title = `${status.message}${progress}${rate}`;
     }
 
-    // Engine form fields (don't clobber active typing)
     this.syncEngineFormIfIdle(settings);
   }
 
@@ -690,13 +530,9 @@ export class PlayerSettingsMenu {
   private setView(next: MenuView): void {
     this.q('#bf-view-main')?.classList.toggle('hidden', next !== 'main');
     this.q('#bf-view-engine')?.classList.toggle('hidden', next !== 'engine');
-    this.q('#bf-view-summary')?.classList.toggle('hidden', next !== 'summary');
-    this.panelEl?.classList.toggle('wide', next === 'summary');
 
     if (next === 'engine') {
       this.syncEngineFormForce(this.callbacks.getSettings());
-    } else if (next === 'summary') {
-      void this.loadSummaryView();
     }
   }
 
@@ -762,118 +598,10 @@ export class PlayerSettingsMenu {
     }, 300);
   }
 
-  private async loadSummaryView(): Promise<void> {
-    const status = this.callbacks.getStatus();
-    const settings = this.callbacks.getSettings();
-    const btnGen = this.q<HTMLButtonElement>('#bf-sum-gen');
-    const resultEl = this.q<HTMLDivElement>('#bf-sum-result');
-    const errEl = this.q<HTMLDivElement>('#bf-sum-err');
-    const copyBtn = this.q<HTMLButtonElement>('#bf-sum-copy');
-    const refreshBtn = this.q<HTMLButtonElement>('#bf-sum-refresh');
-
-    errEl?.classList.add('hidden');
-
-    if (status.videoId) {
-      const cached = await this.callbacks.getCachedSummary(status.videoId, settings);
-      if (cached) {
-        this.renderSummary(cached);
-        return;
-      }
-    }
-
-    this.activeSummary = null;
-    resultEl?.classList.add('hidden');
-    copyBtn?.classList.add('hidden');
-    refreshBtn?.classList.add('hidden');
-    btnGen?.classList.remove('hidden');
-  }
-
-  private renderSummary(summary: VideoSummary): void {
-    this.activeSummary = summary;
-    this.q('#bf-sum-err')?.classList.add('hidden');
-    this.q('#bf-sum-loading')?.classList.add('hidden');
-    this.q('#bf-sum-gen')?.classList.add('hidden');
-    this.q('#bf-sum-result')?.classList.remove('hidden');
-    this.q('#bf-sum-copy')?.classList.remove('hidden');
-    this.q('#bf-sum-refresh')?.classList.remove('hidden');
-
-    const tldr = this.q<HTMLParagraphElement>('#bf-sum-tldr');
-    if (tldr) {
-      tldr.textContent = summary.tldr || 'Краткое содержание по главам:';
-    }
-
-    const list = this.q<HTMLDivElement>('#bf-sum-chapters');
-    if (!list) return;
-    list.innerHTML = '';
-
-    for (const ch of summary.chapters) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chapter';
-      btn.title = `Перейти к ${formatTimestamp(ch.timeSec)}`;
-
-      const pill = document.createElement('span');
-      pill.className = 'ts-pill';
-      pill.textContent = formatTimestamp(ch.timeSec);
-
-      const body = document.createElement('span');
-      body.className = 'ch-body';
-
-      const title = document.createElement('span');
-      title.className = 'ch-title';
-      title.textContent = ch.title;
-      body.appendChild(title);
-
-      if (ch.bullet) {
-        const bullet = document.createElement('span');
-        bullet.className = 'ch-bullet';
-        bullet.textContent = ch.bullet;
-        body.appendChild(bullet);
-      }
-
-      btn.appendChild(pill);
-      btn.appendChild(body);
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.callbacks.seekTo(ch.timeSec);
-      });
-      list.appendChild(btn);
-    }
-  }
-
-  private async runSummary(forceRefresh: boolean): Promise<void> {
-    this.q('#bf-sum-err')?.classList.add('hidden');
-    this.q('#bf-sum-result')?.classList.add('hidden');
-    this.q('#bf-sum-gen')?.classList.add('hidden');
-    this.q('#bf-sum-loading')?.classList.remove('hidden');
-
-    try {
-      const res = await this.callbacks.generateSummary(forceRefresh);
-      if (!res.ok) {
-        throw new Error(res.error);
-      }
-      this.renderSummary(res.summary);
-    } catch (err) {
-      this.q('#bf-sum-loading')?.classList.add('hidden');
-      const errEl = this.q<HTMLDivElement>('#bf-sum-err');
-      if (errEl) {
-        errEl.textContent =
-          err instanceof Error ? err.message : 'Не удалось создать конспект.';
-        errEl.classList.remove('hidden');
-      }
-      if (this.activeSummary) {
-        this.q('#bf-sum-result')?.classList.remove('hidden');
-      } else {
-        this.q('#bf-sum-gen')?.classList.remove('hidden');
-      }
-    }
-  }
-
   private bindEvents(): void {
     const panel = this.panelEl;
     if (!panel) return;
 
-    // Isolate all mouse/keyboard/wheel events from YouTube's player shortcuts
     for (const evName of [
       'click',
       'dblclick',
@@ -892,7 +620,6 @@ export class PlayerSettingsMenu {
       });
     }
 
-    // Main view actions
     this.q('#bf-row-toggle')?.addEventListener('click', async () => {
       const cur = this.callbacks.getSettings();
       await this.callbacks.updateSettings({ enabled: !cur.enabled });
@@ -906,14 +633,22 @@ export class PlayerSettingsMenu {
       void this.callbacks.updateSettings({ bgOpacity: pct / 100 });
     });
 
-    this.q('#bf-row-summary')?.addEventListener('click', () => this.setView('summary'));
+    this.q('#bf-row-summary')?.addEventListener('click', () => {
+      this.close();
+      this.callbacks.openSummaryWorkspace('summary');
+    });
+
+    this.q('#bf-row-transcript')?.addEventListener('click', () => {
+      this.close();
+      this.callbacks.openSummaryWorkspace('transcript');
+    });
+
     this.q('#bf-row-engine')?.addEventListener('click', () => this.setView('engine'));
 
     this.q('#bf-row-cache')?.addEventListener('click', async () => {
       const valEl = this.q<HTMLSpanElement>('#bf-cache-val');
       if (valEl) valEl.textContent = '...';
       await this.callbacks.clearCache();
-      this.activeSummary = null;
       if (valEl) {
         valEl.textContent = 'Очищено';
         setTimeout(() => {
@@ -922,11 +657,8 @@ export class PlayerSettingsMenu {
       }
     });
 
-    // Back buttons
     this.q('#bf-back-engine')?.addEventListener('click', () => this.setView('main'));
-    this.q('#bf-back-summary')?.addEventListener('click', () => this.setView('main'));
 
-    // Engine controls
     this.q<HTMLSelectElement>('#bf-provider')?.addEventListener('change', async (e) => {
       const provider = (e.target as HTMLSelectElement).value as ProviderId;
       this.toggleProviderPanels(provider);
@@ -989,31 +721,6 @@ export class PlayerSettingsMenu {
         this.syncFromState();
       }
     });
-
-    // Summary actions
-    this.q('#bf-sum-gen')?.addEventListener('click', () => void this.runSummary(false));
-    this.q('#bf-sum-refresh')?.addEventListener('click', () => void this.runSummary(true));
-    this.q<HTMLButtonElement>('#bf-sum-copy')?.addEventListener('click', async () => {
-      if (!this.activeSummary) return;
-      const status = this.callbacks.getStatus();
-      const md = formatSummaryMarkdown(
-        this.activeSummary,
-        status.videoTitle || 'Конспект',
-        location.href,
-      );
-      const copyBtn = this.q<HTMLButtonElement>('#bf-sum-copy');
-      try {
-        await navigator.clipboard.writeText(md);
-        if (copyBtn) {
-          copyBtn.textContent = '✓';
-          setTimeout(() => {
-            copyBtn.textContent = 'MD';
-          }, 1300);
-        }
-      } catch {
-        // Ignore clipboard errors
-      }
-    });
   }
 
   private buildMarkup(): string {
@@ -1056,7 +763,21 @@ export class PlayerSettingsMenu {
             </span>
             <span class="row-label">Конспект видео</span>
             <span class="row-right">
-              <span class="row-value">Таймкоды</span>
+              <span class="row-value">Открыть</span>
+              <span class="chevron">›</span>
+            </span>
+          </button>
+
+          <button type="button" id="bf-row-transcript" class="row">
+            <span class="row-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="2.5"/>
+                <path d="M8 9h8M8 13h8M8 17h5"/>
+              </svg>
+            </span>
+            <span class="row-label">Транскрипт</span>
+            <span class="row-right">
+              <span class="row-value">Поиск</span>
               <span class="chevron">›</span>
             </span>
           </button>
@@ -1139,30 +860,6 @@ export class PlayerSettingsMenu {
 
             <button type="button" id="bf-btn-test" class="action-btn">Проверить соединение</button>
             <div id="bf-test-res" class="notice hidden"></div>
-          </div>
-        </div>
-
-        <!-- SUMMARY SUBMENU -->
-        <div id="bf-view-summary" class="view hidden">
-          <div class="sub-head">
-            <button type="button" id="bf-back-summary" class="back-btn">‹ Конспект видео</button>
-            <div class="head-actions">
-              <button type="button" id="bf-sum-copy" class="mini-btn hidden" title="Скопировать в Markdown">MD</button>
-              <button type="button" id="bf-sum-refresh" class="mini-btn hidden" title="Обновить конспект">↻</button>
-            </div>
-          </div>
-          <div class="sub-body">
-            <button type="button" id="bf-sum-gen" class="action-btn amber">Сделать конспект</button>
-            <div id="bf-sum-err" class="notice err hidden"></div>
-            <div id="bf-sum-loading" class="sum-loading hidden">
-              <div class="shimmer w-85"></div>
-              <div class="shimmer w-60"></div>
-              <span class="loading-caption">Анализирую субтитры…</span>
-            </div>
-            <div id="bf-sum-result" class="fields-group hidden">
-              <p id="bf-sum-tldr" class="tldr"></p>
-              <div id="bf-sum-chapters" class="chapters"></div>
-            </div>
           </div>
         </div>
       </div>

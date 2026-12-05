@@ -3,6 +3,7 @@ import {
   buildTimestampedTranscript,
   formatSummaryMarkdown,
   formatTimestamp,
+  formatTranscriptMarkdown,
   parseSummaryJson,
   parseTimestampToSec,
 } from '../src/lib/summary';
@@ -28,18 +29,18 @@ describe('summary utilities', () => {
     const out = buildTimestampedTranscript(longCues, 2500);
     expect(out.length).toBeLessThanOrEqual(2500);
     expect(out).toContain('[00:00]');
-    // Should still reach later parts of the video, not truncate everything after minute 5
     const lines = out.split('\n');
     expect(lines.length).toBeGreaterThan(5);
   });
 
-  it('parses summary JSON including Gemma 4 thinking blocks and string timestamps', () => {
+  it('parses summary JSON including Gemma 4 thinking blocks, takeaways, and string timestamps', () => {
     const raw = `<|channel>thought
 Planning chapters...
 <channel|>
 \`\`\`json
 {
   "tldr": "Курс о практической работе с ИИ.",
+  "takeaways": ["ИИ эффективнее как партнёр.", "Фреймворк 4D помогает проверять ответы."],
   "chapters": [
     { "timeSec": "02:10", "title": "Четыре навыка", "bullet": "Разбор фреймворка 4D." },
     { "timeSec": 8, "title": "Знакомство", "bullet": "Кто авторы курса." }
@@ -49,17 +50,22 @@ Planning chapters...
 
     const parsed = parseSummaryJson(raw);
     expect(parsed.tldr).toBe('Курс о практической работе с ИИ.');
+    expect(parsed.takeaways).toEqual([
+      'ИИ эффективнее как партнёр.',
+      'Фреймворк 4D помогает проверять ответы.',
+    ]);
     expect(parsed.chapters).toEqual([
       { timeSec: 8, title: 'Знакомство', bullet: 'Кто авторы курса.' },
       { timeSec: 130, title: 'Четыре навыка', bullet: 'Разбор фреймворка 4D.' },
     ]);
   });
 
-  it('formats Markdown export with clickable YouTube timestamp links', () => {
+  it('formats Summary and Transcript Markdown exports with timestamps', () => {
     const md = formatSummaryMarkdown(
       {
         videoId: 'JpGtOfSgR-c',
         tldr: 'Краткий итог.',
+        takeaways: ['Главный тезис один.'],
         chapters: [{ timeSec: 65, title: 'Введение', bullet: 'Цель курса.' }],
         provider: 'lmstudio',
         model: 'hy-mt2-7b',
@@ -70,7 +76,20 @@ Planning chapters...
     );
 
     expect(md).toContain('# AI Fluency Lesson 1');
+    expect(md).toContain('## Ключевые тезисы');
+    expect(md).toContain('- Главный тезис один.');
     expect(md).toContain('[01:05](https://www.youtube.com/watch?v=JpGtOfSgR-c&t=65s)');
-    expect(md).toContain('**Введение** — Цель курса.');
+
+    const trMd = formatTranscriptMarkdown(
+      [
+        { startMs: 8000, text: 'Hello everyone', translatedText: 'Всем привет' },
+        { startMs: 15000, text: 'Untranslated tail' },
+      ],
+      'AI Fluency Lesson 1',
+      'https://www.youtube.com/watch?v=JpGtOfSgR-c',
+      true,
+    );
+    expect(trMd).toContain('**00:08** Всем привет');
+    expect(trMd).toContain('**00:15** Untranslated tail');
   });
 });

@@ -47,11 +47,9 @@ const MENU_CSS = `
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background: rgba(28, 28, 28, 0.56);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+  background: rgba(20, 20, 20, 0.72);
+  border: none;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
   color: #f1f1f1;
   font-size: 13px;
   line-height: 1.35;

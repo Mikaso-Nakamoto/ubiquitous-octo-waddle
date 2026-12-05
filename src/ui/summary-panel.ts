@@ -560,8 +560,9 @@ export class SummaryPanel {
   private callbacks: SummaryPanelCallbacks;
 
   private mode: HostMode = 'sidebar';
-  private expanded = false;
+  private expanded = true;
   private drawerOpen = false;
+  private userPoppedOut = false;
   private activeTab: PanelTab = 'summary';
   private preferRussian = true;
   private searchQuery = '';
@@ -605,7 +606,7 @@ export class SummaryPanel {
     document.addEventListener('fullscreenchange', this.onFullscreenChange);
     document.addEventListener('keydown', this.onKeyDown, true);
 
-    if (this.shouldUseDrawer()) {
+    if (document.fullscreenElement || this.isTheaterMode()) {
       this.ensureDrawerMounted();
     } else {
       this.ensureSidebarMounted();
@@ -614,11 +615,22 @@ export class SummaryPanel {
 
   ensureMounted(): void {
     if (!this.playerEl) return;
-    if (this.mode === 'sidebar') {
-      if (!this.sidebarHost || !document.contains(this.sidebarHost)) {
-        this.ensureSidebarMounted();
+
+    const inDefaultWithSidebar =
+      !document.fullscreenElement &&
+      !this.isTheaterMode() &&
+      this.hasVisibleSidebar();
+
+    if (inDefaultWithSidebar && !this.userPoppedOut) {
+      if (this.mode !== 'sidebar' || !this.sidebarHost || !document.contains(this.sidebarHost)) {
+        this.switchToMode('sidebar', this.expanded);
+      } else if (this.sidebarHost.style.display === 'none') {
+        this.sidebarHost.style.display = 'block';
       }
-    } else if (this.mode === 'drawer') {
+      return;
+    }
+
+    if (this.mode === 'drawer') {
       if (!this.drawerHost || !this.playerEl.contains(this.drawerHost)) {
         this.ensureDrawerMounted();
       }
@@ -648,7 +660,8 @@ export class SummaryPanel {
     this.lastActiveChapterIdx = -1;
     this.lastActiveCueId = -1;
     this.drawerOpen = false;
-    this.expanded = false;
+    this.userPoppedOut = false;
+    this.expanded = true;
 
     if (videoId) {
       void this.probeCachedSummary(videoId);
@@ -671,6 +684,7 @@ export class SummaryPanel {
 
   closeDrawer(): void {
     this.drawerOpen = false;
+    this.userPoppedOut = false;
     this.activeShadow?.querySelector('.shell')?.classList.remove('open');
   }
 
@@ -729,12 +743,15 @@ export class SummaryPanel {
     return Boolean(flexy?.hasAttribute('theater'));
   }
 
+  private hasVisibleSidebar(): boolean {
+    const secondary = this.findSidebarContainer();
+    if (!secondary) return false;
+    return secondary.getBoundingClientRect().width >= 260;
+  }
+
   private shouldUseDrawer(): boolean {
     if (document.fullscreenElement || this.isTheaterMode()) return true;
-    const secondary = this.findSidebarContainer();
-    if (!secondary) return true;
-    const rect = secondary.getBoundingClientRect();
-    return rect.width < 260;
+    return !this.hasVisibleSidebar();
   }
 
   private isWorkspaceVisible(): boolean {
@@ -953,13 +970,18 @@ export class SummaryPanel {
 
     shadow.querySelector('#sp-btn-popout')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.userPoppedOut = true;
       this.switchToMode('drawer', true);
     });
 
     shadow.querySelector('#sp-btn-close')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.mode === 'drawer') {
+        this.userPoppedOut = false;
         this.closeDrawer();
+        if (!document.fullscreenElement && !this.isTheaterMode() && this.hasVisibleSidebar()) {
+          this.switchToMode('sidebar', this.expanded);
+        }
       } else {
         this.expanded = false;
         this.render();

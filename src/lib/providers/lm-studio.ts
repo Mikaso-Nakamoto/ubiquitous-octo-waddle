@@ -10,6 +10,7 @@ import {
   buildLlmUserPrompt,
   buildSingleLineSystemPrompt,
   buildSingleLineUserPrompt,
+  cleanSingleLineTranslation,
   TRANSLATION_JSON_SCHEMA,
   translateLlmBatchWithRecovery,
   type ProviderHealthResult,
@@ -71,7 +72,7 @@ interface ChatCompletionsResponse {
   error?: { message?: string };
 }
 
-function isDedicatedMtModel(modelName: string): boolean {
+export function isDedicatedMtModel(modelName: string): boolean {
   return /(?:hy-mt|hunyuan-mt|madlad|nllb|towerinstruct)/i.test(modelName);
 }
 
@@ -156,6 +157,7 @@ export class LmStudioProvider implements TranslationProvider {
     jsonSchema: unknown | null,
     signal: AbortSignal,
     timeoutMs: number,
+    temperature = 0.15,
   ): Promise<string> {
     const messages = systemPrompt
       ? [
@@ -172,7 +174,7 @@ export class LmStudioProvider implements TranslationProvider {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model,
-            temperature: 0.15,
+            temperature,
             stream: false,
             messages,
             ...(useSchema && jsonSchema
@@ -220,8 +222,32 @@ export class LmStudioProvider implements TranslationProvider {
     }
 
     const model = await this.resolveModel(signal);
+
+    // Dedicated MT models (e.g. Tencent HY-MT2-7B) are trained for single-segment
+    // translation without JSON wrappers; forcing multi-cue JSON schemas causes them to
+    // merge split sentences across IDs and shift timestamps. Translating each cue natively
+    // is faster in total tokens, 100% immune to ID shifting, and maximizes MT accuracy.
+    if (isDedicatedMtModel(model)) {
+      const translations: Record<number, string> = {};
+      for (const item of input.items) {
+        if (signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const raw = await this.runChat(
+          model,
+          null,
+          `Translate the following segment into Russian, without additional explanation.\n\n${item.text}`,
+          null,
+          signal,
+          45000,
+          0.05,
+        );
+        translations[item.id] = cleanSingleLineTranslation(item.text, raw);
+      }
+      return { translations, resolvedModel: model };
+    }
+
     const sys = buildLlmSystemPrompt();
-    const dedicatedMt = isDedicatedMtModel(model);
 
     const translations = await translateLlmBatchWithRecovery(
       input,
@@ -236,23 +262,14 @@ export class LmStudioProvider implements TranslationProvider {
           60000,
         ),
       (item) =>
-        dedicatedMt
-          ? this.runChat(
-              model,
-              null,
-              `Translate the following segment into Russian, without additional explanation.\n\n${item.text}`,
-              null,
-              signal,
-              45000,
-            )
-          : this.runChat(
-              model,
-              buildSingleLineSystemPrompt(),
-              buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
-              null,
-              signal,
-              45000,
-            ),
+        this.runChat(
+          model,
+          buildSingleLineSystemPrompt(),
+          buildSingleLineUserPrompt(item.text, input.videoTitle, input.channelName),
+          null,
+          signal,
+          45000,
+        ),
     );
 
     return { translations, resolvedModel: model };

@@ -303,30 +303,64 @@ export function parseLlmTranslationJson(
   return result;
 }
 
-async function translateSinglePlainWithGuard(
-  item: TranslationItem,
-  callSinglePlain: (item: TranslationItem) => Promise<string>,
-): Promise<string> {
-  const plainRaw = await callSinglePlain(item);
+export function cleanSingleLineTranslation(
+  sourceEn: string,
+  plainRaw: string,
+): string {
   const cleaned = stripReasoningTags(plainRaw)
     .replace(/^["«„']+|["»“']+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!cleaned || isSuspiciousMetaTranslation(item.text, cleaned)) {
-    return item.text;
+  if (!cleaned || isSuspiciousMetaTranslation(sourceEn, cleaned)) {
+    return sourceEn;
   }
   return cleaned;
+}
+
+async function translateSinglePlainWithGuard(
+  item: TranslationItem,
+  callSinglePlain: (item: TranslationItem) => Promise<string>,
+): Promise<string> {
+  const plainRaw = await callSinglePlain(item);
+  return cleanSingleLineTranslation(item.text, plainRaw);
+}
+
+/**
+ * Checks if a multi-item batch shows signs of cross-cue merge/ID-shift:
+ * - any item has a refusal/meta-commentary (often happens when earlier cues merged and left an ID stranded), or
+ * - two adjacent items got identical Russian text even though their English sources differ.
+ */
+function hasBatchAlignmentRedFlag(
+  items: TranslationItem[],
+  parsed: Record<number, string>,
+): boolean {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const ru = parsed[item.id] ?? '';
+    if (isSuspiciousMetaTranslation(item.text, ru)) {
+      return true;
+    }
+    if (i > 0) {
+      const prev = items[i - 1];
+      const prevRu = (parsed[prev.id] ?? '').trim().toLowerCase();
+      const currRu = ru.trim().toLowerCase();
+      const prevEn = prev.text.trim().toLowerCase();
+      const currEn = item.text.trim().toLowerCase();
+      if (currRu.length >= 6 && currRu === prevRu && currEn !== prevEn) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
  * Guarantees complete 1-to-1 ID alignment for LLM translation batches:
  * 1. Tries full batch JSON call.
- * 2. If any individual item looks like an LLM meta-commentary refusal ("текст содержит ошибки"),
- *    re-translates only those suspicious items via clean plain-text mode.
- * 3. If any IDs are missing/shifted or JSON fails, recursively splits the batch in half
- *    so small local models cannot silently drop cues or slide timestamps.
- * 4. For single-item recovery, falls back to plain-text translation.
+ * 2. If any IDs are missing/shifted, a refusal appears, or adjacent translations collide,
+ *    recursively splits the batch in half so small local models cannot slide timestamps.
+ * 3. For single-item recovery, falls back to plain-text translation with refusal guard.
  */
 export async function translateLlmBatchWithRecovery(
   input: TranslationBatchInput,
@@ -341,39 +375,19 @@ export async function translateLlmBatchWithRecovery(
   try {
     const raw = await callBatchJson(input);
     const parsed = parseLlmTranslationJson(raw, expectedIds);
-    if (hasAllExpectedTranslations(parsed, expectedIds)) {
-      const suspiciousItems = input.items.filter((item) =>
-        isSuspiciousMetaTranslation(item.text, parsed[item.id] ?? ''),
-      );
-      if (suspiciousItems.length === 0) {
-        return parsed;
-      }
-
-      const repaired = { ...parsed };
-      for (const item of suspiciousItems) {
-        if (signal.aborted) break;
-        try {
-          repaired[item.id] = await translateSinglePlainWithGuard(item, callSinglePlain);
-        } catch (err) {
-          if (signal.aborted || err instanceof ProviderRateLimitError) {
-            throw err;
-          }
-          repaired[item.id] = item.text;
-        }
-      }
-      return repaired;
+    if (
+      hasAllExpectedTranslations(parsed, expectedIds) &&
+      !hasBatchAlignmentRedFlag(input.items, parsed)
+    ) {
+      return parsed;
     }
-
-    // If only a subset is missing on a multi-item batch AND we didn't suffer an ID shift
-    // (i.e. array length matched or most items matched), still recover cleanly via split
-    // so shifted IDs are discarded rather than kept at the wrong timestamps!
   } catch (err) {
     if (signal.aborted || err instanceof ProviderRateLimitError) {
       throw err;
     }
   }
 
-  // Recursive split eliminates off-by-one shifts and blank cues on small models
+  // Recursive split eliminates off-by-one shifts, merged cues, and blank gaps on small models
   if (input.items.length > 1) {
     const mid = Math.ceil(input.items.length / 2);
     const left = await translateLlmBatchWithRecovery(

@@ -603,10 +603,11 @@ class YouTubeSubtitleController {
     if (msg.videoId !== this.currentVideoId) return;
     if (msg.tlang || !isEnglishLang(msg.lang)) return;
 
-    if (this.cues.length > 0 && this.capturedTrackKind !== 'asr' && msg.kind === 'asr') {
+    const normalizedKind = msg.kind === 'asr' ? 'asr' : 'manual';
+    if (this.cues.length > 0 && this.capturedTrackKind === 'manual' && normalizedKind === 'asr') {
       return;
     }
-    if (this.cues.length > 0 && this.capturedTrackKind === msg.kind) {
+    if (this.cues.length > 0 && this.capturedTrackKind === normalizedKind) {
       this.capturedEnglishUrl = msg.url;
       return;
     }
@@ -620,16 +621,16 @@ class YouTubeSubtitleController {
     }
 
     this.capturedEnglishUrl = msg.url;
-    this.capturedTrackKind = msg.kind;
+    this.capturedTrackKind = normalizedKind;
 
     const merged = mergeRawCuesIntoSentences(rawCues, {
-      isManualTrack: msg.kind !== 'asr',
+      isManualTrack: normalizedKind === 'manual',
     });
     if (merged.length === 0) return;
 
     this.cues = merged;
     const fp = computeCuesFingerprint(merged);
-    this.trackKey = `${msg.lang}:${msg.kind || 'manual'}:v3:${fp}`;
+    this.trackKey = `${msg.lang}:${normalizedKind}:v3:${fp}`;
     this.summaryPanel.onTranscriptUpdated();
     void this.rebindChunksForCurrentProvider();
   }
@@ -656,6 +657,7 @@ class YouTubeSubtitleController {
 
     const merged = mergeRawCuesIntoSentences(msg.cues);
     this.cues = merged;
+    this.capturedTrackKind = 'transcript';
     const fp = computeCuesFingerprint(merged);
     this.trackKey = `en:transcript:v3:${fp}`;
     if (this.cues.length > 0) {

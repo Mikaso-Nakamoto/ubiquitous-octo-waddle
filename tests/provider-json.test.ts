@@ -3,6 +3,7 @@ import {
   buildMarkedBatch,
   parseMarkedBatch,
 } from '../src/lib/providers/google-translate';
+import { isDedicatedMtModel } from '../src/lib/providers/lm-studio';
 import {
   isSuspiciousMetaTranslation,
   parseLlmTranslationJson,
@@ -171,41 +172,61 @@ Let me translate these two lines naturally.
     ).toBe(false);
   });
 
-  it('auto-repairs only the hallucinated refusal cue in a batch via plain-text retry', async () => {
+  it('rejects and splits the whole batch when a refusal indicates an earlier cue merge/ID-shift', async () => {
     const controller = new AbortController();
-    const plainRetriedIds: number[] = [];
+    const batchCalls: number[][] = [];
 
     const translations = await translateLlmBatchWithRecovery(
       {
         videoTitle: 'AI Fluency',
         items: [
-          { id: 1, text: "I'm Rick Dakan." },
-          { id: 2, text: "I'm Joe Feller from University College Cork." },
-          { id: 3, text: "I'm Maggie Vo at Anthropic." },
+          { id: 1, text: "I'm Drew Bent, a teacher and programmer," },
+          { id: 2, text: 'and member of technical staff at Anthropic.' },
+          { id: 3, text: "I'm Rick Dakan from Ringling College." },
+          { id: 4, text: "I'm Maggie Vo at Anthropic." },
         ],
         previousContext: [],
       },
       controller.signal,
-      async () =>
-        JSON.stringify({
-          translations: [
-            { id: 1, ru: 'Меня зовут Рик Дэйкон.' },
-            { id: 2, ru: 'Ничего не понимаю — этот текст содержит ошибки.' },
-            { id: 3, ru: 'Я Мэгги Во из Anthropic.' },
-          ],
-        }),
-      async (item) => {
-        plainRetriedIds.push(item.id);
-        return 'Я Джо Феллер из Университетского колледжа Корка.';
+      async (batch) => {
+        batchCalls.push(batch.items.map((i) => i.id));
+        if (batch.items.length === 4) {
+          // Simulates exact image-35 failure: id 1+2 merged, id 3 shifted to id 2, id 3 hallucinated refusal
+          return JSON.stringify({
+            translations: [
+              { id: 1, ru: 'Меня зовут Дрю Бент, программист и сотрудник Anthropic.' },
+              { id: 2, ru: 'Меня зовут Рик Дэйкон из колледжа Ринглинга.' },
+              { id: 3, ru: 'Ничего не понимаю — этот текст содержит ошибки.' },
+              { id: 4, ru: 'Я Мэгги Во из Anthropic.' },
+            ],
+          });
+        }
+        return JSON.stringify({
+          translations: batch.items.map((it) => ({ id: it.id, ru: `CLEAN:${it.id}` })),
+        });
       },
+      async (item) => `PLAIN:${item.id}`,
     );
 
-    expect(plainRetriedIds).toEqual([2]);
+    expect(batchCalls).toEqual([
+      [1, 2, 3, 4],
+      [1, 2],
+      [3, 4],
+    ]);
     expect(translations).toEqual({
-      1: 'Меня зовут Рик Дэйкон.',
-      2: 'Я Джо Феллер из Университетского колледжа Корка.',
-      3: 'Я Мэгги Во из Anthropic.',
+      1: 'CLEAN:1',
+      2: 'CLEAN:2',
+      3: 'CLEAN:3',
+      4: 'CLEAN:4',
     });
+  });
+
+  it('detects dedicated MT models (HY-MT / Hunyuan-MT) vs general chat LLMs', () => {
+    expect(isDedicatedMtModel('hy-mt2-7b')).toBe(true);
+    expect(isDedicatedMtModel('tencent/HY-MT1.5-7B-GGUF')).toBe(true);
+    expect(isDedicatedMtModel('hunyuan-mt-7b-q4_k_m')).toBe(true);
+    expect(isDedicatedMtModel('gemma-4-e4b-it')).toBe(false);
+    expect(isDedicatedMtModel('qwen3-8b-instruct')).toBe(false);
   });
 
   it('falls back to original English text if even single-line retry outputs a refusal', async () => {

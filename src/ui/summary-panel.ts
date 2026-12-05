@@ -27,18 +27,17 @@ export interface SummaryPanelCallbacks {
 const SIDEBAR_HOST_ID = 'babel-fish-sidebar-summary';
 const DRAWER_HOST_ID = 'babel-fish-drawer-summary';
 
-const FISH_SVG = `
-<svg viewBox="0 0 24 24" fill="none" class="fish-svg" aria-hidden="true">
-  <path d="M16.5 12c0 3-3.2 5.2-6.8 5.2-2.2 0-4.1-.8-5.3-2.1L2 16.5l1.2-4.5L2 7.5l2.4 1.4C5.6 7.6 7.5 6.8 9.7 6.8c3.6 0 6.8 2.2 6.8 5.2Z" fill="#f59e0b"/>
-  <path d="M16.2 12l4.8-3.6v7.2L16.2 12Z" fill="#fbbf24"/>
-  <circle cx="8.2" cy="11.2" r="1.2" fill="#18181b"/>
+const PANEL_ICON_SVG = `
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="hdr-svg" aria-hidden="true">
+  <path d="M12 3l1.5 4.2L17.7 8.7l-4.2 1.5L12 14.4l-1.5-4.2-4.2-1.5 4.2-1.5L12 3z"/>
+  <path d="M5 19h14"/>
 </svg>`;
 
 const PANEL_CSS = `
 :host {
   all: initial;
   display: block;
-  font-family: "YouTube Noto", "Roboto", "Inter", system-ui, -apple-system, sans-serif;
+  font-family: "Roboto", "YouTube Noto", Arial, sans-serif;
 }
 
 * {
@@ -49,22 +48,22 @@ const PANEL_CSS = `
   display: none !important;
 }
 
-/* Sidebar card shell (matches YouTube Dark Mode + Claude warmth) */
+/* Native YouTube dark sidebar card (matches YouTube Chapters / Playlist / Transcript cards) */
 .shell {
   display: flex;
   flex-direction: column;
   width: 100%;
   border-radius: 12px;
-  background: #18181b;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  color: #f4f4f5;
+  background: #0f0f0f;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f1f1f1;
   font-size: 13px;
-  line-height: 1.42;
+  line-height: 1.4;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Frosted-glass Side Drawer shell (Fullscreen / Theater) */
+/* Native YouTube frosted-glass Side Drawer (Fullscreen / Theater) */
 .shell.drawer {
   position: absolute;
   top: 12px;
@@ -72,12 +71,12 @@ const PANEL_CSS = `
   bottom: 68px;
   width: 372px;
   max-width: calc(100% - 24px);
-  border-radius: 14px;
-  background: rgba(22, 22, 26, 0.84);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(20, 20, 20, 0.64);
+  backdrop-filter: blur(32px) saturate(150%);
+  -webkit-backdrop-filter: blur(32px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
   opacity: 0;
   transform: translateX(14px);
@@ -91,25 +90,25 @@ const PANEL_CSS = `
   visibility: visible;
 }
 
-/* Header bar */
+/* Header */
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 14px;
   cursor: pointer;
   user-select: none;
-  transition: background-color 120ms ease;
+  transition: background-color 110ms ease;
 }
 
 .shell.sidebar .header:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .shell.drawer .header {
   cursor: default;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .brand {
@@ -119,78 +118,64 @@ const PANEL_CSS = `
   min-width: 0;
 }
 
-.fish-svg {
-  width: 20px;
-  height: 20px;
+.hdr-svg {
+  width: 18px;
+  height: 18px;
+  color: #f1f1f1;
   flex-shrink: 0;
 }
 
 .brand-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #f4f4f5;
-  letter-spacing: -0.01em;
-}
-
-.brand-tag {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.15);
-  color: #fcd34d;
+  font-size: 14px;
   font-weight: 500;
+  color: #f1f1f1;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+/* YouTube native pill button */
 .pill-cta {
   border: none;
-  border-radius: 999px;
-  padding: 5px 11px;
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
+  border-radius: 18px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f1f1f1;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease;
+  transition: background-color 110ms ease;
 }
 
 .pill-cta:hover {
-  background: rgba(245, 158, 11, 0.28);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
-  min-width: 28px;
+  height: 30px;
+  min-width: 30px;
   padding: 0 7px;
   border: none;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(244, 244, 245, 0.85);
+  border-radius: 18px;
+  background: transparent;
+  color: #f1f1f1;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 110ms ease;
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-}
-
-.icon-btn svg {
-  width: 15px;
-  height: 15px;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* Body */
@@ -203,51 +188,81 @@ const PANEL_CSS = `
 
 .shell.sidebar .body {
   max-height: 540px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-/* Segmented tabs (Claude/Glasp style) */
+/* Native YouTube chip tabs (identical to "Все видео | Из той же серии") */
 .tabs-bar {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 8px 12px 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  flex-shrink: 0;
 }
 
 .tab-btn {
   border: none;
   border-radius: 8px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(244, 244, 245, 0.65);
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f1f1f1;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .tab-btn:hover {
-  color: #f4f4f5;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .tab-btn.active {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  background: #f1f1f1;
+  color: #0f0f0f;
 }
 
-/* Tab panels */
-.tab-content {
+/* Summary scrollable pane */
+.pane-summary {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 6px 12px 12px;
+  gap: 12px;
+  padding: 6px 12px 14px;
   overflow-y: auto;
   flex: 1;
   min-height: 0;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+/* Transcript pane: non-scrolling toolbar + dedicated scroll list (ZERO overlap!) */
+.pane-transcript {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tr-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+.tr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 12px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 /* Empty & loading states */
@@ -256,45 +271,40 @@ const PANEL_CSS = `
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 10px;
-  padding: 20px 12px;
+  gap: 12px;
+  padding: 20px 10px;
 }
 
 .empty-desc {
   margin: 0;
-  font-size: 12.5px;
-  color: rgba(244, 244, 245, 0.65);
+  font-size: 13px;
+  color: #aaaaaa;
   max-width: 260px;
 }
 
 .primary-btn {
   border: none;
-  border-radius: 10px;
-  padding: 9px 16px;
-  background: #f59e0b;
-  color: #16130e;
+  border-radius: 18px;
+  padding: 8px 16px;
+  background: #f1f1f1;
+  color: #0f0f0f;
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, transform 80ms ease;
+  transition: background-color 110ms ease;
 }
 
 .primary-btn:hover {
-  background: #fbbf24;
-}
-
-.primary-btn:active {
-  transform: scale(0.98);
+  background: #d9d9d9;
 }
 
 .notice-err {
   padding: 9px 11px;
-  border-radius: 9px;
-  background: rgba(248, 113, 113, 0.14);
-  border: 1px solid rgba(248, 113, 113, 0.28);
-  color: #fca5a5;
-  font-size: 12px;
+  border-radius: 8px;
+  background: rgba(255, 78, 69, 0.16);
+  color: #ff8a80;
+  font-size: 12.5px;
   word-break: break-word;
 }
 
@@ -304,7 +314,7 @@ const PANEL_CSS = `
   gap: 8px;
   padding: 12px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .shimmer {
@@ -325,33 +335,31 @@ const PANEL_CSS = `
 }
 
 .loading-label {
-  font-size: 11.5px;
-  color: rgba(244, 244, 245, 0.58);
+  font-size: 12px;
+  color: #aaaaaa;
 }
 
-/* Summary sections */
+/* Summary typography (YouTube Dark native) */
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .section-title {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: rgba(244, 244, 245, 0.52);
+  font-size: 12px;
+  font-weight: 500;
+  color: #aaaaaa;
 }
 
 .model-pill {
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(244, 244, 245, 0.6);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #aaaaaa;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   max-width: 140px;
   overflow: hidden;
@@ -361,12 +369,11 @@ const PANEL_CSS = `
 
 .tldr-card {
   padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.045);
-  border-left: 2.5px solid #f59e0b;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
   font-size: 13px;
-  color: rgba(244, 244, 245, 0.92);
-  line-height: 1.5;
+  color: #f1f1f1;
+  line-height: 1.48;
 }
 
 .takeaways {
@@ -381,8 +388,8 @@ const PANEL_CSS = `
 .takeaways li {
   position: relative;
   padding-left: 14px;
-  font-size: 12.5px;
-  color: rgba(244, 244, 245, 0.85);
+  font-size: 13px;
+  color: #e4e4e4;
   line-height: 1.44;
 }
 
@@ -394,50 +401,51 @@ const PANEL_CSS = `
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #f59e0b;
+  background: #3ea6ff;
 }
 
 .chapters-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .chapter-row {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
   padding: 8px 9px;
   border: 1px solid transparent;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #f4f4f5;
+  border-radius: 8px;
+  background: transparent;
+  color: #f1f1f1;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 110ms ease, border-color 110ms ease;
 }
 
 .chapter-row:hover {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .chapter-row.current {
-  background: rgba(245, 158, 11, 0.11);
-  border-color: rgba(245, 158, 11, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(62, 166, 255, 0.4);
 }
 
+/* Native YouTube blue timestamp pill */
 .ts-pill {
   flex-shrink: 0;
   padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 600;
+  border-radius: 4px;
+  background: rgba(62, 166, 255, 0.16);
+  color: #3ea6ff;
+  font-family: "Roboto", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   margin-top: 1px;
 }
 
@@ -449,52 +457,41 @@ const PANEL_CSS = `
 }
 
 .chapter-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  color: #f1f1f1;
 }
 
 .chapter-bullet {
   font-size: 12px;
-  color: rgba(244, 244, 245, 0.65);
+  color: #aaaaaa;
   line-height: 1.38;
 }
 
-/* Transcript tab */
-.tr-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  position: sticky;
-  top: 0;
-  background: inherit;
-  padding-bottom: 4px;
-  z-index: 2;
-}
-
+/* Transcript search & controls */
 .search-input {
   flex: 1;
   min-width: 0;
-  padding: 6.5px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
+  color: #f1f1f1;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   outline: none;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .search-input:focus {
-  border-color: rgba(245, 158, 11, 0.55);
+  border-color: #3ea6ff;
   background: rgba(255, 255, 255, 0.1);
 }
 
 .lang-toggle {
   display: flex;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.1);
   padding: 2px;
   flex-shrink: 0;
 }
@@ -502,36 +499,30 @@ const PANEL_CSS = `
 .lang-opt {
   border: none;
   border-radius: 6px;
-  padding: 4px 7px;
+  padding: 4px 8px;
   background: transparent;
-  color: rgba(244, 244, 245, 0.6);
+  color: #aaaaaa;
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .lang-opt.active {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
-.tr-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  background: #f1f1f1;
+  color: #0f0f0f;
 }
 
 .tr-row {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 7px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: #f4f4f5;
+  color: #f1f1f1;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -539,29 +530,29 @@ const PANEL_CSS = `
 }
 
 .tr-row:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .tr-row.current {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(62, 166, 255, 0.35);
 }
 
 .tr-text {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.42;
-  color: rgba(244, 244, 245, 0.9);
+  color: #f1f1f1;
 }
 
 .tr-text.fallback {
-  color: rgba(244, 244, 245, 0.52);
+  color: #888888;
 }
 
 .tr-empty {
   text-align: center;
-  padding: 18px 8px;
-  font-size: 12px;
-  color: rgba(244, 244, 245, 0.55);
+  padding: 20px 8px;
+  font-size: 12.5px;
+  color: #aaaaaa;
 }
 `;
 
@@ -665,11 +656,6 @@ export class SummaryPanel {
     this.render();
   }
 
-  /**
-   * Opens the Summary & Transcript workspace in the best place for the current YouTube layout:
-   * - Default mode: expands the right-sidebar card above recommendations (zero video overlap).
-   * - Theater / Fullscreen mode: slides open the frosted-glass Side Drawer on the right edge.
-   */
   openWorkspace(tab: PanelTab = 'summary'): void {
     this.activeTab = tab;
     if (this.shouldUseDrawer()) {
@@ -688,7 +674,6 @@ export class SummaryPanel {
     this.activeShadow?.querySelector('.shell')?.classList.remove('open');
   }
 
-  /** Called when cues or translations update */
   onTranscriptUpdated(): void {
     if (!this.activeShadow) return;
     this.updateTranscriptTabLabel();
@@ -697,7 +682,6 @@ export class SummaryPanel {
     }
   }
 
-  /** Lightweight playback sync — highlights current chapter & transcript cue live */
   syncPlaybackTime(timeSec: number): void {
     if (!this.activeShadow || !this.isWorkspaceVisible()) return;
 
@@ -750,7 +734,6 @@ export class SummaryPanel {
     const secondary = this.findSidebarContainer();
     if (!secondary) return true;
     const rect = secondary.getBoundingClientRect();
-    // If YouTube collapsed the right sidebar below the video (narrow window), use Side Drawer
     return rect.width < 260;
   }
 
@@ -787,7 +770,6 @@ export class SummaryPanel {
   private ensureSidebarMounted(): void {
     const container = this.findSidebarContainer();
     if (!container) {
-      // Retry shortly if YouTube SPA hasn't rendered #secondary-inner yet
       setTimeout(() => {
         if (this.playerEl && this.mode === 'sidebar') {
           const retry = this.findSidebarContainer();
@@ -1041,11 +1023,10 @@ export class SummaryPanel {
       quickCta?.classList.toggle('hidden', this.expanded);
       expandedActions?.classList.toggle('hidden', !this.expanded);
       if (quickCta) {
-        quickCta.textContent = this.activeSummary ? 'Открыть' : 'Сделать конспект';
+        quickCta.textContent = this.activeSummary ? 'Открыть' : 'Создать';
       }
     }
 
-    // Tabs
     s.querySelector('#sp-tab-summary')?.classList.toggle('active', this.activeTab === 'summary');
     s.querySelector('#sp-tab-transcript')?.classList.toggle(
       'active',
@@ -1065,7 +1046,6 @@ export class SummaryPanel {
     btnRefresh?.classList.toggle('hidden', !showSummaryActions);
     btnCopy?.classList.toggle('hidden', !showCopy);
 
-    // Summary pane states
     const emptyEl = s.querySelector('#sp-sum-empty');
     const loadingEl = s.querySelector('#sp-sum-loading');
     const errEl = s.querySelector<HTMLElement>('#sp-sum-err');
@@ -1162,7 +1142,7 @@ export class SummaryPanel {
     const tab = this.activeShadow?.querySelector<HTMLButtonElement>('#sp-tab-transcript');
     if (!tab) return;
     const count = this.callbacks.getCues().length;
-    tab.textContent = count > 0 ? `Транскрипт · ${count}` : 'Транскрипт';
+    tab.textContent = count > 0 ? `Транскрипт (${count})` : 'Транскрипт';
   }
 
   private renderTranscriptControls(): void {
@@ -1240,17 +1220,16 @@ export class SummaryPanel {
       <div class="shell ${mode}">
         <div id="sp-header" class="header">
           <div class="brand">
-            ${FISH_SVG}
-            <span class="brand-title">Babel Fish</span>
-            <span class="brand-tag">Конспект</span>
+            ${PANEL_ICON_SVG}
+            <span class="brand-title">Конспект видео</span>
           </div>
           <div class="header-actions">
             <button type="button" id="sp-quick-cta" class="pill-cta ${isDrawer ? 'hidden' : ''}">
-              Сделать конспект
+              Создать
             </button>
             <div id="sp-expanded-actions" class="header-actions ${isDrawer ? '' : 'hidden'}">
               <button type="button" id="sp-btn-copy" class="icon-btn hidden" title="Копировать в Markdown">MD</button>
-              <button type="button" id="sp-btn-refresh" class="icon-btn hidden" title="Пересоздать конспект">↻</button>
+              <button type="button" id="sp-btn-refresh" class="icon-btn hidden" title="Обновить конспект">↻</button>
               ${
                 isDrawer
                   ? ''
@@ -1270,12 +1249,12 @@ export class SummaryPanel {
           </div>
 
           <!-- SUMMARY PANE -->
-          <div id="sp-pane-summary" class="tab-content">
+          <div id="sp-pane-summary" class="pane-summary">
             <div id="sp-sum-err" class="notice-err hidden"></div>
 
             <div id="sp-sum-empty" class="empty-state">
               <p class="empty-desc">
-                Краткий итог, главные тезисы и кликабельные таймкоды на русском по субтитрам видео.
+                Краткий итог, ключевые тезисы и таймкоды на русском по субтитрам ролика.
               </p>
               <button type="button" id="sp-btn-generate" class="primary-btn">
                 Сделать конспект
@@ -1289,7 +1268,7 @@ export class SummaryPanel {
               <span class="loading-label">Анализирую субтитры ролика…</span>
             </div>
 
-            <div id="sp-sum-result" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="sp-sum-result" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
               <div>
                 <div class="section-head">
                   <span class="section-title">Главное</span>
@@ -1315,9 +1294,9 @@ export class SummaryPanel {
           </div>
 
           <!-- TRANSCRIPT PANE -->
-          <div id="sp-pane-transcript" class="tab-content hidden">
+          <div id="sp-pane-transcript" class="pane-transcript hidden">
             <div class="tr-toolbar">
-              <input type="search" id="sp-search" class="search-input" placeholder="Поиск по транскрипту…" />
+              <input type="search" id="sp-search" class="search-input" placeholder="Поиск по транскрипту" />
               <div class="lang-toggle">
                 <button type="button" id="sp-lang-ru" class="lang-opt active">RU</button>
                 <button type="button" id="sp-lang-en" class="lang-opt">EN</button>

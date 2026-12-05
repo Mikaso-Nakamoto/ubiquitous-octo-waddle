@@ -17,6 +17,11 @@ describe('summary utilities', () => {
     expect(parseTimestampToSec(42)).toBe(42);
     expect(parseTimestampToSec('02:15')).toBe(135);
     expect(parseTimestampToSec('1:01:05')).toBe(3665);
+
+    // Guard against small LLMs dropping the colon in MM:SS (e.g. "03:04" -> 304 on a 261s video)
+    expect(parseTimestampToSec(304, 261)).toBe(184); // 03:04
+    expect(parseTimestampToSec(409, 261)).toBe(249); // 04:09
+    expect(parseTimestampToSec(999, 261)).toBe(261); // clamped to video end
   });
 
   it('builds timestamped transcript and compresses very long videos within char budget', () => {

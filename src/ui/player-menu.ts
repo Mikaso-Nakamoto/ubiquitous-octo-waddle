@@ -46,13 +46,13 @@ const MENU_CSS = `
   max-height: min(420px, calc(100% - 88px));
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
-  background: rgba(28, 28, 30, 0.78);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  color: #f4f4f5;
+  border-radius: 12px;
+  background: rgba(28, 28, 28, 0.56);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+  color: #f1f1f1;
   font-size: 13px;
   line-height: 1.35;
   overflow: hidden;
@@ -181,7 +181,7 @@ const MENU_CSS = `
 }
 
 .yt-switch.on {
-  background: #f59e0b;
+  background: #3ea6ff;
 }
 
 .yt-switch.on::after {
@@ -200,7 +200,7 @@ input[type="range"] {
   flex: 1;
   min-width: 0;
   height: 4px;
-  accent-color: #f59e0b;
+  accent-color: #f1f1f1;
   cursor: pointer;
   margin: 0;
 }

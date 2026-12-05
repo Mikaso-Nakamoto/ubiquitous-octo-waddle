@@ -303,7 +303,7 @@ async function handleGetCachedSummary(
 ): Promise<VideoSummary | null> {
   const { provider, providerId } = getSummaryProvider(req.settings);
   const modelKey = await resolveModelKey(req.settings, provider);
-  const cacheKey = makeSummaryCacheKey(req.videoId, providerId, modelKey);
+  const cacheKey = makeSummaryCacheKey(req.videoId, providerId, `${modelKey}:v2`);
   return getCachedSummary(cacheKey);
 }
 
@@ -326,7 +326,7 @@ async function handleGenerateSummary(
 
   try {
     const modelKey = await resolveModelKey(req.settings, provider, controller.signal);
-    const cacheKey = makeSummaryCacheKey(req.videoId, providerId, modelKey);
+    const cacheKey = makeSummaryCacheKey(req.videoId, providerId, `${modelKey}:v2`);
 
     if (!req.forceRefresh) {
       const cached = await getCachedSummary(cacheKey);
@@ -335,6 +335,10 @@ async function handleGenerateSummary(
       }
     }
 
+    const maxCueSec = Math.max(
+      1,
+      ...req.cues.map((c) => Math.floor((c.endMs || c.startMs) / 1000)),
+    );
     const transcript = buildTimestampedTranscript(req.cues, 13500);
     const out = await provider.summarizeTranscript(
       {
@@ -345,17 +349,33 @@ async function handleGenerateSummary(
       controller.signal,
     );
 
+    const sanitizedChapters = out.chapters
+      .map((ch) => {
+        let sec = ch.timeSec;
+        if (sec > maxCueSec) {
+          const mm = Math.floor(sec / 100);
+          const ss = sec % 100;
+          if (ss < 60 && mm * 60 + ss <= maxCueSec) {
+            sec = mm * 60 + ss;
+          } else {
+            sec = maxCueSec;
+          }
+        }
+        return { ...ch, timeSec: Math.max(0, sec) };
+      })
+      .sort((a, b) => a.timeSec - b.timeSec);
+
     const summary: VideoSummary = {
       videoId: req.videoId,
       tldr: out.tldr,
       takeaways: out.takeaways,
-      chapters: out.chapters,
+      chapters: sanitizedChapters,
       provider: providerId,
       model: out.resolvedModel,
       createdAt: Date.now(),
     };
 
-    const finalModelKey = `${providerId}:${out.resolvedModel}`;
+    const finalModelKey = `${providerId}:${out.resolvedModel}:v2`;
     const finalCacheKey = makeSummaryCacheKey(req.videoId, providerId, finalModelKey);
     await putCachedSummary(finalCacheKey, summary);
 

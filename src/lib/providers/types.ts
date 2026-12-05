@@ -121,13 +121,10 @@ export function buildSingleLineSystemPrompt(): string {
 
 export function buildSingleLineUserPrompt(
   text: string,
-  videoTitle: string,
-  channelName?: string,
+  _videoTitle: string,
+  _channelName?: string,
 ): string {
-  const ctx: string[] = [];
-  if (videoTitle.trim()) ctx.push(`Video: ${videoTitle.trim()}`);
-  if (channelName?.trim()) ctx.push(`Channel: ${channelName.trim()}`);
-  return ctx.length > 0 ? `${ctx.join(' | ')}\n\n${text}` : text;
+  return text;
 }
 
 export function stripReasoningTags(rawText: string): string {

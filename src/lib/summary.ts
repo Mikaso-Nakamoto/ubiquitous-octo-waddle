@@ -9,22 +9,38 @@ export function formatTimestamp(totalSec: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-export function parseTimestampToSec(raw: unknown): number {
+export function parseTimestampToSec(raw: unknown, maxDurationSec?: number): number {
+  let sec = 0;
+
   if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return Math.max(0, Math.round(raw));
-  }
-  if (typeof raw === 'string') {
+    sec = Math.max(0, Math.round(raw));
+    // Guard against small LLMs dropping the colon in MM:SS (e.g. "03:04" -> integer 304 on a 261s video)
+    if (maxDurationSec && maxDurationSec > 0 && sec > maxDurationSec) {
+      const mm = Math.floor(sec / 100);
+      const ss = sec % 100;
+      if (ss < 60) {
+        const decoded = mm * 60 + ss;
+        if (decoded <= maxDurationSec) {
+          sec = decoded;
+        }
+      }
+    }
+  } else if (typeof raw === 'string') {
     const cleaned = raw.trim().replace(/^\[|\]$/g, '');
     if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
-      return Math.max(0, Math.round(Number(cleaned)));
+      return parseTimestampToSec(Number(cleaned), maxDurationSec);
     }
     const parts = cleaned.split(':').map((p) => Number(p));
     if (parts.every((n) => Number.isFinite(n))) {
-      if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
-      if (parts.length === 3) return Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
+      if (parts.length === 2) sec = Math.max(0, parts[0] * 60 + parts[1]);
+      else if (parts.length === 3) sec = Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
     }
   }
-  return 0;
+
+  if (maxDurationSec && maxDurationSec > 0 && sec > maxDurationSec) {
+    sec = maxDurationSec;
+  }
+  return sec;
 }
 
 /**
@@ -94,11 +110,11 @@ export const SUMMARY_JSON_SCHEMA = {
         items: {
           type: 'object',
           properties: {
-            timeSec: { type: 'integer' },
+            timestamp: { type: 'string' },
             title: { type: 'string' },
             bullet: { type: 'string' },
           },
-          required: ['timeSec', 'title', 'bullet'],
+          required: ['timestamp', 'title', 'bullet'],
           additionalProperties: false,
         },
       },
@@ -115,8 +131,8 @@ export function buildSummarySystemPrompt(): string {
     '1. Write everything in clear, natural, modern Russian. Keep established IT/AI terms (LLM, API, Claude, prompt) natural.',
     '2. "tldr": 1–2 concise sentences capturing the main idea of the video (no fluff).',
     '3. "takeaways": 3–5 short, high-signal bullet points (each 1 concise sentence).',
-    '4. "chapters": 4–10 chronological key moments with accurate "timeSec" (integer seconds matching the [MM:SS] markers in the transcript), a short punchy "title" (3–6 words), and a concise 1-sentence "bullet".',
-    '5. Output ONLY valid JSON matching: {"tldr":"...","takeaways":["..."],"chapters":[{"timeSec":0,"title":"...","bullet":"..."}]}.',
+    '4. "chapters": 4–9 chronological key moments. For "timestamp", COPY the exact "MM:SS" (or "H:MM:SS") marker directly from the [MM:SS] tags in the transcript — NEVER invent timestamps beyond the end of the transcript.',
+    '5. Output ONLY valid JSON matching: {"tldr":"...","takeaways":["..."],"chapters":[{"timestamp":"00:00","title":"...","bullet":"..."}]}.',
   ].join('\n');
 }
 
@@ -134,7 +150,10 @@ export function buildSummaryUserPrompt(
   return parts.join('\n');
 }
 
-export function parseSummaryJson(rawText: string): {
+export function parseSummaryJson(
+  rawText: string,
+  maxDurationSec?: number,
+): {
   tldr: string;
   takeaways: string[];
   chapters: SummaryChapter[];
@@ -202,7 +221,10 @@ export function parseSummaryJson(rawText: string): {
           ? ch.summary.trim()
           : '';
     if (!title && !bullet) continue;
-    const timeSec = parseTimestampToSec(ch.timeSec ?? ch.timestamp ?? ch.time ?? 0);
+    const timeSec = parseTimestampToSec(
+      ch.timestamp ?? ch.timeSec ?? ch.time ?? 0,
+      maxDurationSec,
+    );
     chapters.push({
       timeSec,
       title: title || formatTimestamp(timeSec),

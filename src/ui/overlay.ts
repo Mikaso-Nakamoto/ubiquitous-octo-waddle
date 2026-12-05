@@ -86,66 +86,48 @@ export class SubtitleOverlay {
         .cue {
           width: fit-content;
           max-width: min(82%, 860px);
-          padding: 0.26em 0.58em;
-          border-radius: 8px;
-          background-color: rgba(12, 12, 16, var(--bg-opacity));
+          padding: 0.22em 0.5em;
+          border-radius: 4px;
+          background-color: rgba(8, 8, 8, var(--bg-opacity));
           color: #ffffff;
-          font-family: "Inter", "Roboto", "YouTube Noto", system-ui, -apple-system, sans-serif;
+          font-family: "YouTube Noto", "Roboto", Arial, Helvetica, sans-serif;
           font-size: clamp(15px, 2.25cqw, 30px);
-          font-weight: 500;
-          line-height: 1.32;
-          letter-spacing: 0.005em;
+          font-weight: 400;
+          line-height: 1.34;
           text-align: center;
           white-space: pre-wrap;
           word-break: break-word;
-          text-shadow:
-            0 1px 3px rgba(0, 0, 0, 0.92),
-            0 0 8px rgba(0, 0, 0, 0.65);
+          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
           opacity: 0;
-          transform: translateY(2px);
-          transition: opacity 85ms ease-out, transform 85ms ease-out;
+          transition: opacity 80ms ease-out;
           box-sizing: border-box;
         }
         .cue.active {
           opacity: 1;
-          transform: translateY(0);
         }
         .wrap.fast-mode .cue {
           transition: none;
-          transform: none;
         }
         .status-pill {
           display: none;
           align-items: center;
-          gap: 6px;
-          padding: 4px 10px;
-          border-radius: 999px;
-          background: rgba(16, 16, 22, 0.78);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          color: rgba(244, 244, 248, 0.92);
-          font-family: "Inter", "Roboto", system-ui, sans-serif;
-          font-size: clamp(11px, 1.25cqw, 14px);
-          font-weight: 500;
-          letter-spacing: 0.01em;
-          backdrop-filter: blur(6px);
+          padding: 3px 8px;
+          border-radius: 3px;
+          background: rgba(8, 8, 8, 0.75);
+          color: rgba(255, 255, 255, 0.86);
+          font-family: "YouTube Noto", "Roboto", Arial, Helvetica, sans-serif;
+          font-size: clamp(12px, 1.35cqw, 15px);
+          font-weight: 400;
+          line-height: 1.3;
+          text-align: center;
+          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
         }
         .status-pill.active {
           display: inline-flex;
         }
-        .status-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #f59e0b;
-          animation: pulse 1.2s ease-in-out infinite;
-        }
-        @keyframes pulse {
-          0%, 100% { opacity: 0.45; transform: scale(0.9); }
-          50% { opacity: 1; transform: scale(1.15); }
-        }
       </style>
       <div class="wrap hidden">
-        <div class="status-pill"><span class="status-dot"></span><span class="status-text"></span></div>
+        <div class="status-pill"><span class="status-text"></span></div>
         <div class="cue"></div>
       </div>
     `;

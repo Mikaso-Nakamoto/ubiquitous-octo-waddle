@@ -1,4 +1,13 @@
-import { FALLBACK_PALETTE, extractPalette, type VideoPalette } from '../lib/palette';
+import { FALLBACK_PALETTE, extractPalette, type Rgb, type VideoPalette } from '../lib/palette';
+
+const rgba = (c: Rgb, a: number): string =>
+  `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${Math.max(0, Math.min(1, a))})`;
+
+const mixWhite = (c: Rgb, t: number): Rgb => ({
+  r: c.r + (255 - c.r) * t,
+  g: c.g + (255 - c.g) * t,
+  b: c.b + (255 - c.b) * t,
+});
 
 export interface EdgePullHandleCallbacks {
   getVideoId: () => string | null;
@@ -18,19 +27,19 @@ const HANDLE_CSS = `
   font-family: "Roboto", "YouTube Noto", Arial, sans-serif;
 }
 
-.hidden {
-  display: none !important;
-}
-
 .wrap {
   position: absolute;
   inset: 0;
   z-index: 67;
   pointer-events: none;
   overflow: hidden;
+  --bf-accent: #ff8a5c;
+  --bf-line: #ffc9ad;
+  --bf-glow: rgba(255, 138, 92, 0.5);
+  --bf-glow-soft: rgba(255, 138, 92, 0.28);
 }
 
-/* ===== Right-edge "breathing wall" (visible on hover/focus only) ===== */
+/* ===== Right-edge "breathing wall": vertical line waves (visible on hover/focus only) ===== */
 .wall {
   position: absolute;
   top: 0;
@@ -38,15 +47,20 @@ const HANDLE_CSS = `
   bottom: 0;
   width: ${WALL_WIDTH_PX}px;
   opacity: 0;
-  transform: translateX(18px);
-  transition: opacity 0.32s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-  -webkit-mask-image: linear-gradient(to left, #000 38%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
-  mask-image: linear-gradient(to left, #000 38%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
+  transform: translateX(16px);
+  transition: opacity 0.3s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-mask-image: linear-gradient(to left, #000 34%, rgba(0, 0, 0, 0.6) 66%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 34%, rgba(0, 0, 0, 0.6) 66%, transparent 100%);
 }
 
 .wrap.wall-on .wall {
   opacity: 1;
   transform: translateX(0);
+}
+
+.wrap[data-open="true"] .wall {
+  opacity: 0 !important;
+  transform: translateX(16px) !important;
 }
 
 .waves {
@@ -55,7 +69,7 @@ const HANDLE_CSS = `
   width: 100%;
   height: 100%;
   display: block;
-  filter: blur(11px) saturate(1.22);
+  filter: blur(1.6px) saturate(1.28);
   mix-blend-mode: screen;
 }
 
@@ -64,61 +78,101 @@ const HANDLE_CSS = `
   inset: 0;
   background: linear-gradient(
     to left,
-    rgba(6, 6, 6, 0.42) 0%,
-    rgba(6, 6, 6, 0.18) 45%,
+    rgba(5, 5, 8, 0.4) 0%,
+    rgba(5, 5, 8, 0.15) 45%,
     transparent 100%
   );
 }
 
-/* ===== Handle tab (the "pull" sticking out of the right wall) ===== */
+/* ===== Neon pull tab — three vertical "grip" lines, tuned to the video palette ===== */
 .tab {
   pointer-events: auto;
   position: absolute;
-  top: 68px;
+  top: 72px;
   right: 0;
-  width: 24px;
-  height: 60px;
+  width: 23px;
+  height: 66px;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid var(--bf-glow-soft);
   border-right: none;
-  border-radius: 11px 0 0 11px;
-  background: rgba(12, 12, 12, 0.6);
-  backdrop-filter: blur(10px) saturate(1.1);
-  -webkit-backdrop-filter: blur(10px) saturate(1.1);
-  color: #f1f1f1;
+  border-radius: 12px 0 0 12px;
+  background: linear-gradient(168deg, rgba(17, 18, 26, 0.78), rgba(7, 8, 13, 0.72));
+  backdrop-filter: blur(9px) saturate(1.15);
+  -webkit-backdrop-filter: blur(9px) saturate(1.15);
+  color: var(--bf-accent);
   cursor: pointer;
   outline: none;
-  box-shadow: -2px 2px 14px rgba(0, 0, 0, 0.35);
-  transition: width 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+  box-shadow:
+    -6px 0 22px -6px var(--bf-glow),
+    inset 1px 0 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 14px rgba(0, 0, 0, 0.55);
+  transition:
+    width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.25s ease,
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+
+/* vertical "seam light" right at the wall */
+.tab::after {
+  content: "";
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  right: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--bf-accent) 28%,
+    var(--bf-accent) 72%,
+    transparent 100%
+  );
+  opacity: 0.9;
+  pointer-events: none;
 }
 
 .tab:hover,
 .tab:focus-visible {
-  width: 34px;
-  background: rgba(22, 22, 22, 0.82);
-  border-color: rgba(255, 255, 255, 0.34);
+  width: 32px;
+  color: var(--bf-line);
+  border-color: var(--bf-glow);
+  box-shadow:
+    -8px 0 30px -6px var(--bf-glow),
+    0 0 18px -4px var(--bf-glow),
+    inset 1px 0 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 16px rgba(0, 0, 0, 0.5);
 }
 
 .tab:active {
-  background: rgba(30, 30, 30, 0.9);
+  width: 30px;
+  color: #ffffff;
 }
 
 .tab:focus-visible {
-  box-shadow: -2px 2px 14px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(62, 166, 255, 0.75);
+  box-shadow:
+    -8px 0 30px -6px var(--bf-glow),
+    0 0 0 2px var(--bf-glow);
+}
+
+/* Drawer is already open — hide the pull tab entirely (the drawer has its own close button) */
+.wrap[data-open="true"] .tab {
+  opacity: 0;
+  transform: translateX(12px);
+  pointer-events: none;
 }
 
 .tab-icon {
   width: 15px;
   height: 15px;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
-}
-
-.wrap[data-open="true"] .tab-icon {
-  transform: rotate(180deg);
+  filter: drop-shadow(0 0 3px var(--bf-glow));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -133,12 +187,14 @@ const HANDLE_CSS = `
 const HANDLE_MARKUP = `
   <div class="wrap" data-open="false">
     <div class="wall" aria-hidden="true">
-      <canvas class="waves" width="72" height="288"></canvas>
+      <canvas class="waves" width="96" height="288"></canvas>
       <div class="veil"></div>
     </div>
     <button type="button" class="tab" aria-label="Конспект и транскрипт" aria-expanded="false" title="Конспект и транскрипт">
-      <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14.5 6l-6 6 6 6"/>
+      <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" aria-hidden="true">
+        <path d="M7.5 9.2v5.6"/>
+        <path d="M12 5.2v13.6"/>
+        <path d="M16.5 9.2v5.6"/>
       </svg>
     </button>
   </div>
@@ -266,7 +322,8 @@ export class EdgePullHandle {
       this.tab.addEventListener('click', (e) => {
         e.stopPropagation();
         this.callbacks.toggleDrawer();
-        // Let the drawer state settle, then reflect it on the tab chevron
+        this.hideWallImmediate();
+        // Let the drawer state settle, then reflect it on the tab
         window.setTimeout(() => this.refreshOpenState(), 40);
       });
       // Keep YouTube from stealing the gesture stream
@@ -277,6 +334,7 @@ export class EdgePullHandle {
 
     this.refreshOpenState();
     this.resizeCanvasToPlayer();
+    this.applyPaletteVars();
     this.setWrapDisplay(this.isFullscreen());
   }
 
@@ -305,11 +363,12 @@ export class EdgePullHandle {
     const height = Math.max(200, Math.floor(this.playerEl.clientHeight / 2));
     if (this.canvas.height !== height) {
       this.canvas.height = height;
-      this.canvas.width = 72;
+      this.canvas.width = 96;
     }
   }
 
   private showWall(): void {
+    if (this.wrap?.dataset.open === 'true') return; // drawer open — tab hidden, no wall
     if (!this.wallVisible) {
       this.wallVisible = true;
       this.wrap?.classList.add('wall-on');
@@ -375,37 +434,74 @@ export class EdgePullHandle {
 
     ctx.clearRect(0, 0, W, H);
 
-    for (let x = 0; x < W; x++) {
-      const u = x / (W - 1); // 0 = inner edge → 1 = wall side
+    // Faint ambient backdrop so the lines sit in some atmosphere
+    const bg = ctx.createLinearGradient(0, 0, W, 0);
+    bg.addColorStop(0, rgba(D, 0));
+    bg.addColorStop(0.52, rgba(D, 0.3));
+    bg.addColorStop(1, rgba(D, 0.52));
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
 
-      // Two interfering sine fields — "vertical waves"
-      const s1 = Math.sin(x * 0.152 + t * 1.18);
-      const s2 = Math.sin(
-        x * 0.056 - t * 0.66 + 1.55 * Math.sin(x * 0.084 + t * 0.44),
-      );
-      let v = 0.5 + 0.5 * (0.56 * s1 + 0.44 * s2);
-      v = Math.pow(Math.max(0, Math.min(1, v)), 2.35); // sharper crests
+    // Joy-Division-style vertical waveform lines — the "cyberpunk curtain"
+    const LINES = 14;
+    for (let li = 0; li < LINES; li++) {
+      const u = li / (LINES - 1); // 0 inner → 1 wall side
+      const baseX = W * (0.055 + 0.885 * u);
+      const amp = 0.5 + 0.72 * Math.pow(u, 1.25);
+      const alpha = 0.16 + 0.62 * Math.pow(u, 1.5);
+      const phase = li * 0.62; // ripple propagates line-to-line like a wavefront
 
-      const edge = 0.1 + 0.9 * Math.pow(u, 1.55); // glow strongest at the wall
-      const drift = 0.7 + 0.3 * Math.sin(t * 0.82 + x * 0.03);
-      const alpha = Math.min(0.92, v * edge * drift * 1.08);
-      if (alpha <= 0.015) continue;
+      ctx.beginPath();
+      for (let y = -10; y <= H + 10; y += 5) {
+        const w1 = Math.sin(y * 0.021 + t * 1.12 + phase);
+        const w2 = Math.sin(
+          y * 0.0093 - t * 0.6 + li * 1.3 + 1.7 * Math.sin(y * 0.006 + t * 0.36),
+        );
+        const w3 = 0.38 * Math.sin(y * 0.044 + t * 1.66 - li * 0.85);
+        const x = baseX + (w1 * 7.2 + w2 * 12.5 + w3 * 3.1) * amp;
+        if (y === -10) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
 
-      const m = v;
-      const r = D.r + (S.r - D.r) * m * 0.6 + (A.r - D.r) * m * m * 0.78;
-      const g = D.g + (S.g - D.g) * m * 0.6 + (A.g - D.g) * m * m * 0.78;
-      const b = D.b + (S.b - D.b) * m * 0.6 + (A.b - D.b) * m * m * 0.78;
+      // Vertical gradient stroke: fade top/bottom, hot in the middle
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, rgba(S, alpha * 0.22));
+      grad.addColorStop(0.34, rgba(A, alpha));
+      grad.addColorStop(0.66, rgba(A, alpha));
+      grad.addColorStop(1, rgba(S, alpha * 0.22));
 
-      ctx.fillStyle = `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${alpha})`;
-      ctx.fillRect(x, 0, 1, H);
+      // Glow pass, then a thin hot core line
+      ctx.shadowColor = rgba(A, 0.85);
+      ctx.shadowBlur = 6.5;
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = grad;
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 0.72;
+      ctx.strokeStyle = rgba(mixWhite(A, 0.42), alpha * 0.95);
+      ctx.stroke();
     }
 
-    // Hot rim right at the wall
-    const rim = ctx.createLinearGradient(W - 9, 0, W, 0);
+    // Hot rim right at the seam
+    const rim = ctx.createLinearGradient(W - 7, 0, W, 0);
     rim.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    rim.addColorStop(1, `rgba(${A.r | 0}, ${A.g | 0}, ${A.b | 0}, 0.4)`);
+    rim.addColorStop(1, rgba(A, 0.5));
     ctx.fillStyle = rim;
-    ctx.fillRect(W - 9, 0, 9, H);
+    ctx.fillRect(W - 7, 0, 7, H);
+  }
+
+  private applyPaletteVars(): void {
+    if (!this.wrap) return;
+    const { accent } = this.palette;
+    const hot = mixWhite(accent, 0.4);
+    this.wrap.style.setProperty('--bf-accent', rgba(accent, 1));
+    this.wrap.style.setProperty('--bf-line', rgba(hot, 1));
+    this.wrap.style.setProperty('--bf-glow', rgba(accent, 0.55));
+    this.wrap.style.setProperty('--bf-glow-soft', rgba(accent, 0.3));
   }
 
   /** Lazily loads + caches the palette for the current video thumbnail. */
@@ -418,6 +514,7 @@ export class EdgePullHandle {
     if (cached) {
       this.palette = cached;
       this.paletteVideoId = videoId;
+      this.applyPaletteVars();
       return;
     }
     if (this.fetchingFor === videoId) return;
@@ -436,6 +533,7 @@ export class EdgePullHandle {
       this.paletteCache.set(videoId, palette);
       this.palette = palette;
       this.paletteVideoId = videoId;
+      this.applyPaletteVars();
     } catch {
       // Keep fallback palette
     } finally {

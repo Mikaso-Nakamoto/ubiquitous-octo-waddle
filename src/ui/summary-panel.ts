@@ -569,6 +569,8 @@ export class SummaryPanel {
 
   private activeSummary: VideoSummary | null = null;
   private isGenerating = false;
+  private lastUserTranscriptScroll = 0;
+  private static readonly TRANSCRIPT_AUTOSCROLL_GRACE_MS = 3500;
   private errorMessage = '';
   private lastVideoId: string | null = null;
   private lastActiveChapterIdx = -1;
@@ -747,6 +749,25 @@ export class SummaryPanel {
         rows.forEach((row) => {
           row.classList.toggle('current', Number(row.dataset.cueId) === activeId);
         });
+        // Auto-follow playback: keep the active row centered, unless the user
+        // scrolled the list manually very recently or is searching.
+        if (
+          activeId >= 0 &&
+          !this.searchQuery.trim() &&
+          Date.now() - this.lastUserTranscriptScroll >
+            SummaryPanel.TRANSCRIPT_AUTOSCROLL_GRACE_MS
+        ) {
+          const list = this.activeShadow.querySelector<HTMLElement>('#sp-tr-list');
+          const current = list?.querySelector<HTMLElement>('.tr-row.current');
+          if (list && current) {
+            const target =
+              current.getBoundingClientRect().top -
+              list.getBoundingClientRect().top +
+              list.scrollTop -
+              list.clientHeight * 0.38;
+            list.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+          }
+        }
       }
     }
   }
@@ -1030,6 +1051,15 @@ export class SummaryPanel {
       this.renderTranscriptControls();
       this.renderTranscriptList();
     });
+
+    const trList = shadow.querySelector<HTMLElement>('#sp-tr-list');
+    trList?.addEventListener(
+      'scroll',
+      () => {
+        this.lastUserTranscriptScroll = Date.now();
+      },
+      { passive: true },
+    );
 
     shadow.querySelector('#sp-btn-locate')?.addEventListener('click', () => {
       const current = shadow.querySelector<HTMLElement>('.tr-row.current');

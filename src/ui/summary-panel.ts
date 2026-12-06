@@ -67,18 +67,19 @@ const PANEL_CSS = `
    translucent so the video tones bleed through (never flat black) */
 .shell.drawer {
   position: absolute;
-  top: 60px; /* top gap mirrors the bottom one (76px), just slightly smaller */
+  top: 40px; /* slightly smaller than the bottom gap (seek bar / control cluster clearance) */
   right: 0;
   bottom: 76px; /* keep the seek bar and the native control cluster reachable */
   width: 400px;
   max-width: calc(100% - 16px);
-  border-radius: 0 18px 18px 0; /* rounded outer (right) corners — looks like a native slide-out sheet */
+  border-radius: 18px; /* all corners rounded — native slide-out sheet look */
   border: none;
   background: linear-gradient(
     to right,
     rgba(13, 13, 17, 0.3) 0%,
     rgba(13, 13, 17, 0.55) 45%,
-    rgba(11, 11, 15, 0.78) 100%
+    rgba(11, 11, 15, 0.78) 78%,
+    rgba(8, 8, 11, 0.9) 100% /* subtle extra darkening towards the wall */
   );
   backdrop-filter: blur(30px) saturate(1.28);
   -webkit-backdrop-filter: blur(30px) saturate(1.28);

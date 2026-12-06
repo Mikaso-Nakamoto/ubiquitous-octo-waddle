@@ -82,6 +82,7 @@ async function initPopup(): Promise<void> {
   const opacityRange = $<HTMLInputElement>('opacity-range');
   const opacityValue = $<HTMLSpanElement>('opacity-value');
   const openEngineRow = $<HTMLButtonElement>('open-engine-row');
+  const openAppearanceRow = $<HTMLButtonElement>('open-appearance-row');
   const engineSummaryEl = $<HTMLSpanElement>('engine-summary');
 
   // Engine
@@ -145,6 +146,9 @@ async function initPopup(): Promise<void> {
   navSummary.addEventListener('click', () => setView('summary'));
   navEngine.addEventListener('click', () => setView('engine'));
   openEngineRow.addEventListener('click', () => setView('engine'));
+  openAppearanceRow.addEventListener('click', () => {
+    void browser.runtime.openOptionsPage();
+  });
   btnEngineBack.addEventListener('click', () => setView('subs'));
 
   bottomSummaryBtn.addEventListener('click', () =>

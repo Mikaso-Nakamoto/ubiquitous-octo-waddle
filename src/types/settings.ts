@@ -1,5 +1,7 @@
 export type ProviderId = 'google' | 'lmstudio' | 'openai' | 'gemini';
 export type SubtitleLang = 'ru' | 'en' | 'both';
+/** Which language row(s) the current-word highlight applies to in the transcript panel */
+export type WordHighlightMode = 'both' | 'en' | 'ru' | 'off';
 /** Subtitle block position as fractions (0..1) of the player box; null = default bottom-center */
 export interface SubtitlePosition {
   x: number;
@@ -30,6 +32,12 @@ export interface ExtensionSettings {
   subtitleLang: SubtitleLang;
   /** Custom subtitle block position (user-dragged); null = default bottom-center */
   subtitlePosition: SubtitlePosition | null;
+  /** Word highlight in the transcript: both rows / English row only / Russian row only / off */
+  wordHighlight: WordHighlightMode;
+  /** Highlight color for the English row (hex, e.g. #ffd54f) */
+  enHighlightColor: string;
+  /** Highlight color for the Russian row (hex, e.g. #7dd3fc) */
+  ruHighlightColor: string;
   provider: ProviderId;
   lmstudio: LmStudioConfig;
   openai: OpenAiCompatConfig;
@@ -41,6 +49,9 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   bgOpacity: 0.75,
   subtitleLang: 'ru',
   subtitlePosition: null,
+  wordHighlight: 'both',
+  enHighlightColor: '#ffd54f',
+  ruHighlightColor: '#ffd54f',
   provider: 'google',
   lmstudio: {
     baseUrl: 'http://127.0.0.1:1234/v1',

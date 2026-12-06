@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Babel Fish — Оформление</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <img src="/icon/96.png" alt="" class="hero-icon" />
+        <div>
+          <h1>Оформление</h1>
+          <p class="hero-sub">Подсветка текущего слова в транскрипте · Babel Fish</p>
+        </div>
+      </header>
+
+      <div class="layout">
+        <div class="controls">
+          <section class="card">
+            <h2>Режим подсветки</h2>
+            <p class="hint">Какая строка подсвечивается, пока вы слушаете видео.</p>
+
+            <div class="mode-list" role="radiogroup" aria-label="Режим подсветки">
+              <label class="mode-card">
+                <input type="radio" name="wh-mode" value="both" />
+                <span class="mode-body">
+                  <span class="mode-name">Оба языка</span>
+                  <span class="mode-desc">Горят английская и русская строки — как сейчас.</span>
+                </span>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="wh-mode" value="en" />
+                <span class="mode-body">
+                  <span class="mode-name">Только английский</span>
+                  <span class="mode-desc">Горит слово, которое произносится; русская строка спокойна.</span>
+                </span>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="wh-mode" value="ru" />
+                <span class="mode-body">
+                  <span class="mode-name">Только русский</span>
+                  <span class="mode-desc">Горит слово в русской строке; английская спокойна.</span>
+                </span>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="wh-mode" value="off" />
+                <span class="mode-body">
+                  <span class="mode-name">Выключено</span>
+                  <span class="mode-desc">Без подсветки слова — просто текст.</span>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Цвета подсветки</h2>
+            <p class="hint">Свой цвет для каждой строки. Видно в режимах «Оба языка», «EN» и «RU».</p>
+
+            <div class="color-row" id="row-en">
+              <label class="swatch">
+                <input type="color" id="en-color" value="#ffd54f" aria-label="Цвет английской подсветки" />
+                <span class="swatch-fill" id="en-fill"></span>
+              </label>
+              <div class="color-meta">
+                <span class="color-name">Английская строка</span>
+                <input type="text" id="en-hex" class="hex" value="#ffd54f" spellcheck="false" maxlength="7" aria-label="HEX цвета английской подсветки" />
+              </div>
+              <button type="button" class="ghost-btn" id="en-reset" title="Вернуть жёлтый по умолчанию">Сброс</button>
+            </div>
+
+            <div class="color-row" id="row-ru">
+              <label class="swatch">
+                <input type="color" id="ru-color" value="#ffd54f" aria-label="Цвет русской подсветки" />
+                <span class="swatch-fill" id="ru-fill"></span>
+              </label>
+              <div class="color-meta">
+                <span class="color-name">Русская строка</span>
+                <input type="text" id="ru-hex" class="hex" value="#ffd54f" spellcheck="false" maxlength="7" aria-label="HEX цвета русской подсветки" />
+              </div>
+              <button type="button" class="ghost-btn" id="ru-reset" title="Вернуть жёлтый по умолчанию">Сброс</button>
+            </div>
+          </section>
+
+          <button type="button" class="danger-link" id="reset-all">Сбросить оформление к умолчаниям</button>
+        </div>
+
+        <aside class="preview-col">
+          <div class="card preview-card" id="preview-card">
+            <div class="preview-head">
+              <span class="preview-dot"></span>
+              Транскрипт — предпросмотр
+            </div>
+
+            <div class="preview-row">
+              <span class="ts-pill">05:26</span>
+              <div class="tr-stack">
+                <div class="tr-line tr-en" id="pv-en"></div>
+                <div class="tr-line tr-ru" id="pv-ru"></div>
+              </div>
+            </div>
+
+            <p class="preview-caption" id="preview-note">Подсветка бегает по словам в реальном времени — так это и будет выглядеть в панели «Транскрипт».</p>
+          </div>
+          <p class="footnote">Изменения сохраняются автоматически и применяются на открытых страницах YouTube.</p>
+          <p class="saved-flash" id="saved-flash">Сохранено ✓</p>
+        </aside>
+      </div>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,15 +1,23 @@
+import { normalizeHexColor } from './color';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
   type ExtensionSettings,
   type SubtitleLang,
   type SubtitlePosition,
+  type WordHighlightMode,
 } from '../types/settings';
 
 function parseSubtitleLang(raw: unknown): SubtitleLang {
   return raw === 'ru' || raw === 'en' || raw === 'both'
     ? raw
     : DEFAULT_SETTINGS.subtitleLang;
+}
+
+function parseWordHighlight(raw: unknown): WordHighlightMode {
+  return raw === 'both' || raw === 'en' || raw === 'ru' || raw === 'off'
+    ? raw
+    : DEFAULT_SETTINGS.wordHighlight;
 }
 
 function parseSubtitlePosition(raw: unknown): SubtitlePosition | null {
@@ -43,6 +51,9 @@ function mergeSettings(raw: unknown): ExtensionSettings {
         : DEFAULT_SETTINGS.bgOpacity,
     subtitleLang: parseSubtitleLang(obj.subtitleLang),
     subtitlePosition: parseSubtitlePosition(obj.subtitlePosition),
+    wordHighlight: parseWordHighlight(obj.wordHighlight),
+    enHighlightColor: normalizeHexColor(obj.enHighlightColor, DEFAULT_SETTINGS.enHighlightColor),
+    ruHighlightColor: normalizeHexColor(obj.ruHighlightColor, DEFAULT_SETTINGS.ruHighlightColor),
     provider:
       obj.provider === 'google' ||
       obj.provider === 'lmstudio' ||

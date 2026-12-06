@@ -642,9 +642,14 @@ const PANEL_CSS = `
   transition: color 90ms ease, background-color 90ms ease;
 }
 
-.tr-line .w-cur {
-  background: rgba(255, 213, 79, 0.32);
-  color: #ffd54f;
+.tr-line.tr-en .w-cur {
+  background: color-mix(in srgb, var(--wh-en, #ffd54f) 30%, transparent);
+  color: var(--wh-en, #ffd54f);
+}
+
+.tr-line.tr-ru .w-cur {
+  background: color-mix(in srgb, var(--wh-ru, #ffd54f) 30%, transparent);
+  color: var(--wh-ru, #ffd54f);
 }
 
 .tr-empty {
@@ -679,6 +684,15 @@ export class SummaryPanel {
 
   private getLangMode(): SubtitleLang {
     return this.callbacks.getSettings().subtitleLang;
+  }
+
+  /** Push the per-language highlight colors into the shadow tree (custom properties pierce it) */
+  private applyHighlightColors(): void {
+    const s = this.callbacks.getSettings();
+    for (const host of [this.sidebarHost, this.drawerHost]) {
+      host?.style.setProperty('--wh-en', s.enHighlightColor);
+      host?.style.setProperty('--wh-ru', s.ruHighlightColor);
+    }
   }
 
   private buildWordLine(
@@ -922,10 +936,16 @@ export class SummaryPanel {
     }
     const model = this.wordModels.get(cue.id);
     if (!model) return;
+    const mode = this.callbacks.getSettings().wordHighlight;
     for (const line of ['en', 'ru'] as const) {
       const m = model[line];
       const prevIdx = this.lastWordIdx[line];
-      if (!m) {
+      const enabled = mode === 'both' || mode === line;
+      if (!m || !enabled) {
+        // Not highlighted in this mode: make sure no stale highlight lingers
+        if (m && prevIdx >= 0) {
+          m.spans.forEach((s) => s.classList.remove('w-cur'));
+        }
         this.lastWordIdx[line] = -1;
         continue;
       }
@@ -947,6 +967,7 @@ export class SummaryPanel {
 
   /** Called by the content script when settings change outside the panel (e.g. drag reset) */
   onExternalSettingsChanged(): void {
+    this.applyHighlightColors();
     if (this.activeTab === 'transcript' && this.isWorkspaceVisible()) {
       this.renderTranscriptControls();
       this.renderTranscriptList();
@@ -1251,6 +1272,7 @@ export class SummaryPanel {
   private render(): void {
     const s = this.activeShadow;
     if (!s) return;
+    this.applyHighlightColors();
 
     const shell = s.querySelector<HTMLElement>('.shell');
     const body = s.querySelector<HTMLElement>('#sp-body');

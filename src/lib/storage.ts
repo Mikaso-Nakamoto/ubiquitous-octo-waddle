@@ -2,7 +2,33 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
   type ExtensionSettings,
+  type SubtitleLang,
+  type SubtitlePosition,
 } from '../types/settings';
+
+function parseSubtitleLang(raw: unknown): SubtitleLang {
+  return raw === 'ru' || raw === 'en' || raw === 'both'
+    ? raw
+    : DEFAULT_SETTINGS.subtitleLang;
+}
+
+function parseSubtitlePosition(raw: unknown): SubtitlePosition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<SubtitlePosition>;
+  if (
+    typeof obj.x !== 'number' ||
+    typeof obj.y !== 'number' ||
+    !Number.isFinite(obj.x) ||
+    !Number.isFinite(obj.y)
+  ) {
+    return null;
+  }
+  // Clamp into a sane zone so subtitles can never be lost off-screen
+  return {
+    x: Math.min(0.94, Math.max(0.06, obj.x)),
+    y: Math.min(0.95, Math.max(0.05, obj.y)),
+  };
+}
 
 function mergeSettings(raw: unknown): ExtensionSettings {
   if (!raw || typeof raw !== 'object') {
@@ -15,6 +41,8 @@ function mergeSettings(raw: unknown): ExtensionSettings {
       typeof obj.bgOpacity === 'number' && Number.isFinite(obj.bgOpacity)
         ? Math.min(1, Math.max(0, obj.bgOpacity))
         : DEFAULT_SETTINGS.bgOpacity,
+    subtitleLang: parseSubtitleLang(obj.subtitleLang),
+    subtitlePosition: parseSubtitlePosition(obj.subtitlePosition),
     provider:
       obj.provider === 'google' ||
       obj.provider === 'lmstudio' ||

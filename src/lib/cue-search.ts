@@ -35,6 +35,51 @@ export function findActiveCue(cues: MergedCue[], timeMs: number): MergedCue | nu
   return null;
 }
 
+export interface TextSegmentAtTime {
+  text: string;
+  subIndex: number;
+}
+
+/**
+ * Splits a long caption line into 2 balanced sub-parts when it exceeds
+ * comfortable 2-line reading length, distributing time proportionally by character count.
+ * Returns the sub-part active at `timeMs`, or null when before the cue window.
+ */
+export function getTextSegmentAtTime(
+  text: string,
+  startMs: number,
+  endMs: number,
+  timeMs: number,
+  maxSingleScreenChars = 92,
+): TextSegmentAtTime | null {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  const durationMs = endMs - startMs;
+  if (clean.length <= maxSingleScreenChars || durationMs < 2400) {
+    return { subIndex: 0, text: clean };
+  }
+
+  const splitIdx = findBestSplitIndex(clean);
+  if (splitIdx <= 0 || splitIdx >= clean.length - 1) {
+    return { subIndex: 0, text: clean };
+  }
+
+  const firstPart = clean.slice(0, splitIdx).trim();
+  const secondPart = clean.slice(splitIdx).trim();
+  if (!firstPart || !secondPart) {
+    return { subIndex: 0, text: clean };
+  }
+
+  const ratio = Math.min(0.7, Math.max(0.3, firstPart.length / (firstPart.length + secondPart.length)));
+  const splitTimeMs = startMs + Math.round(durationMs * ratio);
+
+  if (timeMs < splitTimeMs) {
+    return { subIndex: 0, text: firstPart };
+  }
+  return { subIndex: 1, text: secondPart };
+}
+
 /**
  * Splits a long Russian translation into 2 balanced sub-parts when it exceeds
  * comfortable 2-line reading length, distributing time proportionally by character count.
@@ -47,29 +92,9 @@ export function getActiveSubtitleSegment(
   const text = cue.translatedText?.trim();
   if (!text) return null;
 
-  const durationMs = cue.endMs - cue.startMs;
-  if (text.length <= maxSingleScreenChars || durationMs < 2400) {
-    return { cueId: cue.id, subIndex: 0, text };
-  }
-
-  const splitIdx = findBestSplitIndex(text);
-  if (splitIdx <= 0 || splitIdx >= text.length - 1) {
-    return { cueId: cue.id, subIndex: 0, text };
-  }
-
-  const firstPart = text.slice(0, splitIdx).trim();
-  const secondPart = text.slice(splitIdx).trim();
-  if (!firstPart || !secondPart) {
-    return { cueId: cue.id, subIndex: 0, text };
-  }
-
-  const ratio = Math.min(0.7, Math.max(0.3, firstPart.length / (firstPart.length + secondPart.length)));
-  const splitTimeMs = cue.startMs + Math.round(durationMs * ratio);
-
-  if (timeMs < splitTimeMs) {
-    return { cueId: cue.id, subIndex: 0, text: firstPart };
-  }
-  return { cueId: cue.id, subIndex: 1, text: secondPart };
+  const segment = getTextSegmentAtTime(text, cue.startMs, cue.endMs, timeMs, maxSingleScreenChars);
+  if (!segment) return null;
+  return { cueId: cue.id, subIndex: segment.subIndex, text: segment.text };
 }
 
 function findBestSplitIndex(text: string): number {

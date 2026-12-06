@@ -1,4 +1,10 @@
 export type ProviderId = 'google' | 'lmstudio' | 'openai' | 'gemini';
+export type SubtitleLang = 'ru' | 'en' | 'both';
+/** Subtitle block position as fractions (0..1) of the player box; null = default bottom-center */
+export interface SubtitlePosition {
+  x: number;
+  y: number;
+}
 
 export interface LmStudioConfig {
   baseUrl: string; // e.g. http://127.0.0.1:1234/v1
@@ -20,6 +26,10 @@ export interface ExtensionSettings {
   enabled: boolean;
   /** Subtitle background opacity: 0.0 to 1.0 */
   bgOpacity: number;
+  /** Language shown in the bottom subtitles AND in the transcript panel: ru | en | both (RU+EN parallel) */
+  subtitleLang: SubtitleLang;
+  /** Custom subtitle block position (user-dragged); null = default bottom-center */
+  subtitlePosition: SubtitlePosition | null;
   provider: ProviderId;
   lmstudio: LmStudioConfig;
   openai: OpenAiCompatConfig;
@@ -29,6 +39,8 @@ export interface ExtensionSettings {
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
   bgOpacity: 0.75,
+  subtitleLang: 'ru',
+  subtitlePosition: null,
   provider: 'google',
   lmstudio: {
     baseUrl: 'http://127.0.0.1:1234/v1',

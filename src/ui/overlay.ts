@@ -1,3 +1,5 @@
+import type { SubtitleLang, SubtitlePosition } from '../types/settings';
+
 const NATIVE_HIDE_STYLE_ID = 'yt-ru-subs-native-hide-style';
 const NATIVE_HIDE_CLASS = 'yt-ru-hide-native-cc';
 
@@ -32,6 +34,20 @@ export class SubtitleOverlay {
   private currentText = '';
   private currentStatusText = '';
   private isAdPlaying = false;
+  private resetChipEl: HTMLButtonElement | null = null;
+  private cueEnEl: HTMLDivElement | null = null;
+  private cueRuEl: HTMLDivElement | null = null;
+  private position: SubtitlePosition | null = null;
+  /** Fired whenever the user finishes dragging / resets the subtitle block */
+  onPositionChange: ((pos: SubtitlePosition | null) => void) | null = null;
+  private drag: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+    moved: boolean;
+  } | null = null;
 
   mount(playerEl: HTMLElement): void {
     ensureNativeHideStyleInjected();
@@ -102,6 +118,79 @@ export class SubtitleOverlay {
           transition: opacity 80ms ease-out;
           box-sizing: border-box;
         }
+        .cue {
+          pointer-events: auto;
+          cursor: grab;
+          touch-action: none;
+        }
+        .cue.dragging {
+          cursor: grabbing;
+        }
+        .cue-line {
+          display: none;
+        }
+        .cue[data-mode="ru"] .cue-ru,
+        .cue[data-mode="en"] .cue-en,
+        .cue[data-mode="both"] .cue-en,
+        .cue[data-mode="both"] .cue-ru {
+          display: block;
+        }
+        .cue-en {
+          color: rgba(255, 255, 255, 0.68);
+          font-size: 0.78em;
+          line-height: 1.3;
+          letter-spacing: 0.01em;
+        }
+        /* EN is the primary line only in EN-only mode */
+        .cue[data-mode="en"] .cue-en {
+          color: #ffffff;
+          font-size: 1em;
+          letter-spacing: normal;
+        }
+        .cue-line.empty {
+          display: none !important;
+        }
+        .wrap.custom-pos {
+          bottom: auto;
+          right: auto;
+          width: max-content;
+          max-width: 96%;
+          transform: translate(-50%, -50%);
+          transition: none;
+        }
+        .wrap.custom-pos .cue {
+          max-width: min(86cqw, 860px);
+        }
+        .reset-chip {
+          display: none;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 10px;
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          border-radius: 999px;
+          background: rgba(16, 16, 18, 0.82);
+          backdrop-filter: blur(6px);
+          color: rgba(255, 255, 255, 0.85);
+          font-family: "YouTube Noto", "Roboto", Arial, Helvetica, sans-serif;
+          font-size: 11.5px;
+          line-height: 1;
+          cursor: pointer;
+          pointer-events: auto;
+          opacity: 0.9;
+          transition: background 140ms ease, transform 140ms ease;
+          align-self: flex-end;
+        }
+        .reset-chip svg {
+          width: 13px;
+          height: 13px;
+        }
+        .reset-chip:hover {
+          background: rgba(40, 40, 44, 0.92);
+          transform: translateY(-1px);
+        }
+        .wrap.custom-pos .reset-chip {
+          display: inline-flex;
+        }
         .cue.active {
           opacity: 1;
         }
@@ -127,8 +216,18 @@ export class SubtitleOverlay {
         }
       </style>
       <div class="wrap hidden">
+        <button type="button" class="reset-chip" title="Вернуть субтитры вниз по центру" aria-label="Вернуть субтитры вниз по центру">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7"/>
+            <path d="M3 4v5h5"/>
+          </svg>
+          <span>Вернуть вниз</span>
+        </button>
         <div class="status-pill"><span class="status-text"></span></div>
-        <div class="cue"></div>
+        <div class="cue" title="Потяните субтитры, чтобы переместить">
+          <div class="cue-line cue-en"></div>
+          <div class="cue-line cue-ru"></div>
+        </div>
       </div>
     `;
 
@@ -136,9 +235,22 @@ export class SubtitleOverlay {
     this.shadow = shadow;
     this.wrapEl = shadow.querySelector('.wrap');
     this.cueBoxEl = shadow.querySelector('.cue');
+    this.cueEnEl = shadow.querySelector('.cue-en');
+    this.cueRuEl = shadow.querySelector('.cue-ru');
+    this.resetChipEl = shadow.querySelector('.reset-chip');
     this.statusPillEl = shadow.querySelector('.status-pill');
 
     playerEl.appendChild(host);
+
+    this.cueBoxEl?.addEventListener('pointerdown', (e) => this.beginDrag(e));
+    this.cueBoxEl?.addEventListener('pointermove', (e) => this.onDragMove(e));
+    this.cueBoxEl?.addEventListener('pointerup', (e) => this.endDrag(e));
+    this.cueBoxEl?.addEventListener('pointercancel', (e) => this.endDrag(e));
+    this.resetChipEl?.addEventListener('click', () => {
+      this.position = null;
+      this.applyCustomPosition();
+      this.onPositionChange?.(null);
+    });
 
     this.syncPlayerClasses();
     this.classObserver = new MutationObserver(() => this.syncPlayerClasses());
@@ -163,7 +275,11 @@ export class SubtitleOverlay {
     this.shadow = null;
     this.wrapEl = null;
     this.cueBoxEl = null;
+    this.cueEnEl = null;
+    this.cueRuEl = null;
+    this.resetChipEl = null;
     this.statusPillEl = null;
+    this.drag = null;
     this.playerEl = null;
     this.currentText = '';
     this.currentStatusText = '';
@@ -191,17 +307,111 @@ export class SubtitleOverlay {
     this.applyFastMode();
   }
 
-  setSubtitleText(text: string): void {
-    if (this.currentText === text) return;
-    this.currentText = text;
-    if (!this.cueBoxEl) return;
+  setSubtitle(
+    payload: { en?: string; ru?: string } | null,
+    mode: SubtitleLang,
+  ): void {
+    const en = payload?.en?.trim() ?? '';
+    const ru = payload?.ru?.trim() ?? '';
+    const key = `${mode}|${en}|${ru}`;
+    if (this.currentText === key) return;
+    this.currentText = key;
+    if (!this.cueBoxEl || !this.cueEnEl || !this.cueRuEl) return;
 
-    if (!text) {
-      this.cueBoxEl.classList.remove('active');
-      this.cueBoxEl.textContent = '';
+    this.cueBoxEl.dataset.mode = mode;
+    // A line is empty when its own text is missing; in parallel mode with no RU
+    // the English line still shows (never worse than today's behaviour).
+    const showRu = mode !== 'en' && ru.length > 0;
+    const showEn = mode !== 'ru' && en.length > 0;
+    this.cueRuEl.textContent = showRu ? ru : '';
+    this.cueRuEl.classList.toggle('empty', !showRu);
+    this.cueEnEl.textContent = showEn ? en : '';
+    this.cueEnEl.classList.toggle('empty', !showEn);
+
+    const visible = showRu || showEn;
+    this.cueBoxEl.classList.toggle('active', visible);
+  }
+
+  /** Applies (or clears) a user-dragged subtitle position; null = default bottom-center */
+  setSubtitlePosition(pos: SubtitlePosition | null): void {
+    this.position = pos ? { ...pos } : null;
+    this.applyCustomPosition();
+  }
+
+  private applyCustomPosition(): void {
+    const wrap = this.wrapEl;
+    if (!wrap) return;
+    if (this.position) {
+      wrap.classList.add('custom-pos');
+      wrap.style.left = `${this.position.x * 100}%`;
+      wrap.style.top = `${this.position.y * 100}%`;
     } else {
-      this.cueBoxEl.textContent = text;
-      this.cueBoxEl.classList.add('active');
+      wrap.classList.remove('custom-pos');
+      wrap.style.left = '';
+      wrap.style.top = '';
+    }
+  }
+
+  private beginDrag(e: PointerEvent): void {
+    if (e.button !== 0 || !this.playerEl || !this.cueBoxEl) return;
+    const rect = this.playerEl.getBoundingClientRect();
+    const cueRect = this.cueBoxEl.getBoundingClientRect();
+    // Start from the current visual position so there is zero jump
+    const baseX =
+      this.position?.x ??
+      ((cueRect.left + cueRect.width / 2 - rect.left) / Math.max(1, rect.width));
+    const baseY =
+      this.position?.y ??
+      ((cueRect.top + cueRect.height / 2 - rect.top) / Math.max(1, rect.height));
+    this.drag = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX,
+      baseY,
+      moved: false,
+    };
+    try {
+      this.cueBoxEl.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore capture failures
+    }
+    this.cueBoxEl.classList.add('dragging');
+    e.preventDefault();
+  }
+
+  private onDragMove(e: PointerEvent): void {
+    const d = this.drag;
+    if (!d || d.pointerId !== e.pointerId || !this.playerEl) return;
+    if (
+      !d.moved &&
+      Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 4
+    ) {
+      return;
+    }
+    d.moved = true;
+    const rect = this.playerEl.getBoundingClientRect();
+    const dx = (e.clientX - d.startX) / Math.max(1, rect.width);
+    const dy = (e.clientY - d.startY) / Math.max(1, rect.height);
+    this.position = {
+      x: Math.min(0.94, Math.max(0.06, d.baseX + dx)),
+      y: Math.min(0.95, Math.max(0.05, d.baseY + dy)),
+    };
+    this.applyCustomPosition();
+  }
+
+  private endDrag(e: PointerEvent): void {
+    const d = this.drag;
+    if (!d || d.pointerId !== e.pointerId || !this.cueBoxEl) return;
+    this.drag = null;
+    this.cueBoxEl.classList.remove('dragging');
+    try {
+      this.cueBoxEl.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    if (d.moved) {
+      this.onPositionChange?.(this.position ? { ...this.position } : null);
     }
   }
 

@@ -10,7 +10,7 @@ import {
   buildWindowChunks,
   type WindowChunk,
 } from '../lib/sentence-windows';
-import { findActiveCue, getActiveSubtitleSegment } from '../lib/cue-search';
+import { findActiveCue, getTextSegmentAtTime } from '../lib/cue-search';
 import { applyGlossaryToCues, extractGlossaryTerms } from '../lib/glossary';
 import { parseTimedTextPayload } from '../lib/json3-parser';
 import {
@@ -192,11 +192,7 @@ class YouTubeSubtitleController {
 
     this.playerMenu = new PlayerSettingsMenu({
       getSettings: () => this.settings,
-      updateSettings: async (patch) => {
-        const next = await saveSettings(patch);
-        this.handleSettingsChanged(next);
-        return next;
-      },
+      updateSettings: (patch) => this.updateSettings(patch),
       getStatus: () => this.getStatusSnapshot(),
       openSummaryWorkspace: (tab) => this.summaryPanel.openWorkspace(tab),
       testConnection: (settings) =>
@@ -217,6 +213,9 @@ class YouTubeSubtitleController {
   async init(): Promise<void> {
     this.settings = await loadSettings();
     this.overlay.setBgOpacity(this.settings.bgOpacity);
+    this.overlay.setSubtitlePosition(this.settings.subtitlePosition);
+    this.overlay.onPositionChange = (pos) =>
+      void this.updateSettings({ subtitlePosition: pos });
 
     subscribeSettings((next) => this.handleSettingsChanged(next));
 
@@ -342,7 +341,9 @@ class YouTubeSubtitleController {
     this.settings = next;
 
     this.overlay.setBgOpacity(next.bgOpacity);
+    this.overlay.setSubtitlePosition(next.subtitlePosition);
     this.playerMenu.syncFromState();
+    this.renderCurrentSubtitle();
 
     const providerChanged =
       prev.provider !== next.provider ||
@@ -360,7 +361,7 @@ class YouTubeSubtitleController {
       this.abortAllInFlight();
       this.overlay.setVisible(false);
       this.overlay.setNativeCaptionsHidden(false);
-      this.overlay.setSubtitleText('');
+      this.overlay.setSubtitle(null, next.subtitleLang);
       this.overlay.setStatusHint('');
       this.setStatus('disabled', 'Babel Fish выключен');
       this.stopRenderLoop();
@@ -452,7 +453,7 @@ class YouTubeSubtitleController {
     this.resolvedModel = undefined;
     this.pendingYoutubeFallbackReqId = null;
     this.pendingTranscriptReqId = null;
-    this.overlay.setSubtitleText('');
+    this.overlay.setSubtitle(null, this.settings.subtitleLang);
     this.overlay.setStatusHint('');
     this.overlay.setNativeCaptionsHidden(false);
     this.playerMenu.resetForNewVideo();
@@ -757,6 +758,12 @@ class YouTubeSubtitleController {
     this.scheduleLookahead();
   }
 
+  private async updateSettings(patch: Partial<ExtensionSettings>): Promise<ExtensionSettings> {
+    const next = await saveSettings(patch);
+    this.handleSettingsChanged(next);
+    return next;
+  }
+
   private getMaxConcurrency(): number {
     return this.settings.provider === 'lmstudio' ? 1 : 2;
   }
@@ -1035,25 +1042,35 @@ class YouTubeSubtitleController {
   }
 
   private renderCurrentSubtitle(): void {
+    const mode = this.settings.subtitleLang;
     if (!this.settings.enabled || !this.videoEl || this.cues.length === 0) {
-      this.overlay.setSubtitleText('');
+      this.overlay.setSubtitle(null, mode);
       return;
     }
 
     const timeMs = Math.round(this.videoEl.currentTime * 1000);
     const cue = findActiveCue(this.cues, timeMs);
     if (!cue) {
-      this.overlay.setSubtitleText('');
+      this.overlay.setSubtitle(null, mode);
       return;
     }
 
-    const active = getActiveSubtitleSegment(cue, timeMs);
-    if (active) {
-      this.overlay.setSubtitleText(active.text);
-      this.overlay.setStatusHint('');
-    } else {
-      this.overlay.setSubtitleText('');
+    const enSegment = getTextSegmentAtTime(cue.text, cue.startMs, cue.endMs, timeMs);
+    const ruSource = cue.translatedText?.trim() ?? '';
+    const ruSegment = ruSource
+      ? getTextSegmentAtTime(ruSource, cue.startMs, cue.endMs, timeMs)
+      : null;
+
+    const en = enSegment?.text ?? '';
+    const ru = ruSegment?.text ?? '';
+
+    if (!en && !ru) {
+      this.overlay.setSubtitle(null, mode);
+      return;
     }
+
+    this.overlay.setSubtitle({ en, ru }, mode);
+    this.overlay.setStatusHint('');
   }
 
   private setStatus(status: PlayerStatusKind, message: string): void {

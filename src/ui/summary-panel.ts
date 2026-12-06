@@ -25,7 +25,7 @@ export interface SummaryPanelCallbacks {
 }
 
 const SIDEBAR_HOST_ID = 'babel-fish-sidebar-summary';
-const DRAWER_HOST_ID = 'babel-fish-drawer-summary';
+export const DRAWER_HOST_ID = 'babel-fish-drawer-summary';
 
 const PANEL_ICON_SVG = `
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="hdr-svg" aria-hidden="true">
@@ -63,29 +63,79 @@ const PANEL_CSS = `
   -webkit-font-smoothing: antialiased;
 }
 
-/* Native YouTube frosted-glass Side Drawer (Fullscreen / Theater) */
+/* Fullscreen / Theater console — flush with the right wall, borderless,
+   translucent so the video tones bleed through (never flat black) */
 .shell.drawer {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  bottom: 68px;
-  width: 372px;
-  max-width: calc(100% - 24px);
-  border-radius: 12px;
-  background: rgba(20, 20, 20, 0.64);
-  backdrop-filter: blur(32px) saturate(150%);
-  -webkit-backdrop-filter: blur(32px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 400px;
+  max-width: calc(100% - 16px);
+  border-radius: 0;
+  border: none;
+  background: linear-gradient(
+    to right,
+    rgba(13, 13, 17, 0.3) 0%,
+    rgba(13, 13, 17, 0.55) 45%,
+    rgba(11, 11, 15, 0.78) 100%
+  );
+  backdrop-filter: blur(30px) saturate(1.28);
+  -webkit-backdrop-filter: blur(30px) saturate(1.28);
+  box-shadow: -12px 0 42px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
-  opacity: 0;
-  transform: translateX(14px);
+  opacity: 1;
+  transform: translateX(102%);
   visibility: hidden;
-  transition: opacity 150ms ease, transform 160ms ease, visibility 150ms;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), visibility 320ms;
+  isolation: isolate;
+  overflow: hidden;
+  --bf-seam-a: rgba(146, 206, 255, 0.7);
+  --bf-seam-b: rgba(226, 241, 255, 0.9);
+}
+
+/* Vertical seam light right where panel meets the video */
+.shell.drawer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(
+    180deg,
+    transparent 6%,
+    var(--bf-seam-a) 30%,
+    var(--bf-seam-b) 50%,
+    var(--bf-seam-a) 70%,
+    transparent 94%
+  );
+  box-shadow: 0 0 13px 0 var(--bf-seam-a);
+  opacity: 0.85;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Barely-there scanline texture */
+.shell.drawer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0 3px,
+    rgba(255, 255, 255, 0.02) 3px 4px
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.shell.drawer > * {
+  position: relative;
+  z-index: 2;
 }
 
 .shell.drawer.open {
-  opacity: 1;
   transform: translateX(0);
   visibility: visible;
 }
@@ -108,7 +158,18 @@ const PANEL_CSS = `
 
 .shell.drawer .header {
   cursor: default;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 12px 12px 10px 18px;
+}
+
+.shell.drawer .brand-title {
+  color: #eceff4;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.shell.drawer .icon-btn {
+  color: #d5d5d5;
 }
 
 .brand {
@@ -136,6 +197,12 @@ const PANEL_CSS = `
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+.slide-svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 /* YouTube native pill button */
@@ -1300,8 +1367,12 @@ export class SummaryPanel {
                   ? ''
                   : `<button type="button" id="sp-btn-popout" class="icon-btn" title="Открыть боковой панелью">⤢</button>`
               }
-              <button type="button" id="sp-btn-close" class="icon-btn" title="${isDrawer ? 'Закрыть' : 'Свернуть'}">
-                ${isDrawer ? '✕' : '⌃'}
+              <button type="button" id="sp-btn-close" class="icon-btn" title="${isDrawer ? 'Скрыть панель' : 'Свернуть'}" aria-label="${isDrawer ? 'Скрыть панель' : 'Свернуть'}">
+                ${
+                  isDrawer
+                    ? `<svg class="slide-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 7l5 5-5 5"/><path d="M15.5 5.5v13"/></svg>`
+                    : '⌃'
+                }
               </button>
             </div>
           </div>

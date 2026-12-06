@@ -1,4 +1,5 @@
 import { FALLBACK_PALETTE, extractPalette, type Rgb, type VideoPalette } from '../lib/palette';
+import { DRAWER_HOST_ID } from './summary-panel';
 
 const rgba = (c: Rgb, a: number): string =>
   `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${Math.max(0, Math.min(1, a))})`;
@@ -322,6 +323,7 @@ export class EdgePullHandle {
       this.tab.addEventListener('click', (e) => {
         e.stopPropagation();
         this.callbacks.toggleDrawer();
+        this.applyPaletteVars(); // re-tint the drawer seam (the element may be freshly created)
         this.hideWallImmediate();
         // Let the drawer state settle, then reflect it on the tab
         window.setTimeout(() => this.refreshOpenState(), 40);
@@ -495,13 +497,20 @@ export class EdgePullHandle {
   }
 
   private applyPaletteVars(): void {
-    if (!this.wrap) return;
     const { accent } = this.palette;
     const hot = mixWhite(accent, 0.4);
-    this.wrap.style.setProperty('--bf-accent', rgba(accent, 1));
-    this.wrap.style.setProperty('--bf-line', rgba(hot, 1));
-    this.wrap.style.setProperty('--bf-glow', rgba(accent, 0.55));
-    this.wrap.style.setProperty('--bf-glow-soft', rgba(accent, 0.3));
+    if (this.wrap) {
+      this.wrap.style.setProperty('--bf-accent', rgba(accent, 1));
+      this.wrap.style.setProperty('--bf-line', rgba(hot, 1));
+      this.wrap.style.setProperty('--bf-glow', rgba(accent, 0.55));
+      this.wrap.style.setProperty('--bf-glow-soft', rgba(accent, 0.3));
+    }
+    // Tint the docked panel's seam with the same video tones
+    const drawer = document.getElementById(DRAWER_HOST_ID);
+    if (drawer) {
+      drawer.style.setProperty('--bf-seam-a', rgba(mixWhite(accent, 0.1), 0.72));
+      drawer.style.setProperty('--bf-seam-b', rgba(mixWhite(accent, 0.42), 0.92));
+    }
   }
 
   /** Lazily loads + caches the palette for the current video thumbnail. */

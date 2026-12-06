@@ -16,19 +16,19 @@ export interface MergeOptions {
 }
 
 const DEFAULT_ASR_OPTIONS: Required<Omit<MergeOptions, 'isManualTrack'>> = {
-  maxChars: 88,
-  maxDurationMs: 3800,
+  maxChars: 64,
+  maxDurationMs: 2200,
   maxGapMs: 520,
-  softBreakMinChars: 56,
-  maxSilenceLingerMs: 320,
+  softBreakMinChars: 48,
+  maxSilenceLingerMs: 240,
 };
 
 const DEFAULT_MANUAL_OPTIONS: Required<Omit<MergeOptions, 'isManualTrack'>> = {
-  maxChars: 84,
-  maxDurationMs: 3600,
+  maxChars: 60,
+  maxDurationMs: 2400,
   maxGapMs: 420,
-  softBreakMinChars: 54,
-  maxSilenceLingerMs: 280,
+  softBreakMinChars: 46,
+  maxSilenceLingerMs: 220,
 };
 
 const ABBREVIATION_END =

@@ -59,7 +59,7 @@ describe('sentence-merger', () => {
       { startMs: 1500, endMs: 3000, text: 'really great example of streaming.' },
     ];
 
-    const merged = mergeRawCuesIntoSentences(raw);
+    const merged = mergeRawCuesIntoSentences(raw, { maxChars: 500, maxDurationMs: 6000 });
     expect(merged).toHaveLength(1);
     expect(merged[0].text).toBe('this is a really great example of streaming.');
   });
@@ -71,7 +71,7 @@ describe('sentence-merger', () => {
       { startMs: 5000, endMs: 5900, text: 'Another short line.' },
     ];
 
-    const merged = mergeRawCuesIntoSentences(raw);
+    const merged = mergeRawCuesIntoSentences(raw, { maxSilenceLingerMs: 320 });
     expect(merged).toHaveLength(3);
     // Clamped 40ms before next speaker (1200 - 40 = 1160)
     expect(merged[0].endMs).toBe(1160);
@@ -90,7 +90,7 @@ describe('sentence-merger', () => {
       { startMs: 116100, endMs: 118500, text: 'Bridging the AI gap matters.' },
     ];
 
-    const merged = mergeRawCuesIntoSentences(raw, { isManualTrack: true });
+    const merged = mergeRawCuesIntoSentences(raw, { isManualTrack: true, maxChars: 200, maxDurationMs: 6000 });
     expect(merged).toHaveLength(2);
     expect(merged[0].text).toBe(
       'that are used by millions of people every day in schools, at work, and at home.',

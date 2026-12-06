@@ -714,7 +714,8 @@ export class SummaryPanel {
   private onFullscreenChange = () => {
     const inFullscreen = Boolean(document.fullscreenElement);
     if (inFullscreen && this.expanded && this.mode === 'sidebar') {
-      this.switchToMode('drawer', true);
+      // Mount the fullscreen drawer, but keep it CLOSED — it opens only via the edge tab
+      this.switchToMode('drawer', false);
     } else if (!inFullscreen && this.mode === 'drawer' && !this.isTheaterMode()) {
       const wasOpen = this.drawerOpen;
       this.switchToMode('sidebar', wasOpen);

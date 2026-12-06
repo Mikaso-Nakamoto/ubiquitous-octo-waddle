@@ -67,12 +67,12 @@ const PANEL_CSS = `
    translucent so the video tones bleed through (never flat black) */
 .shell.drawer {
   position: absolute;
-  top: 0;
+  top: 60px; /* top gap mirrors the bottom one (76px), just slightly smaller */
   right: 0;
   bottom: 76px; /* keep the seek bar and the native control cluster reachable */
   width: 400px;
   max-width: calc(100% - 16px);
-  border-radius: 0;
+  border-radius: 0 18px 18px 0; /* rounded outer (right) corners — looks like a native slide-out sheet */
   border: none;
   background: linear-gradient(
     to right,

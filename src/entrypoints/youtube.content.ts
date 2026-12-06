@@ -4,6 +4,12 @@ import {
   getChunkSizeForProvider,
   planChunksToTranslate,
 } from '../lib/chunk-planner';
+import {
+  applyWindowTranslations,
+  buildSentenceWindows,
+  buildWindowChunks,
+  type WindowChunk,
+} from '../lib/sentence-windows';
 import { findActiveCue, getActiveSubtitleSegment } from '../lib/cue-search';
 import { applyGlossaryToCues, extractGlossaryTerms } from '../lib/glossary';
 import { parseTimedTextPayload } from '../lib/json3-parser';
@@ -15,7 +21,6 @@ import {
 import { loadSettings, saveSettings, subscribeSettings } from '../lib/storage';
 import type {
   MergedCue,
-  SubtitleChunk,
   VideoCaptionMeta,
   VideoSummary,
 } from '../types/captions';
@@ -93,7 +98,7 @@ class YouTubeSubtitleController {
   private trackKey = 'default';
 
   private cues: MergedCue[] = [];
-  private chunks: SubtitleChunk[] = [];
+  private chunks: WindowChunk[] = [];
   private translatedChunks = new Set<number>();
   private inFlightChunks = new Map<number, string>();
   private failedChunks = new Map<number, number>();
@@ -690,7 +695,7 @@ class YouTubeSubtitleController {
     this.cues = merged;
     this.capturedTrackKind = 'transcript';
     const fp = computeCuesFingerprint(merged);
-    this.trackKey = `en:transcript:v3:${fp}`;
+    this.trackKey = `en:transcript:v4:${fp}`;
     if (this.cues.length > 0) {
       void this.rebindChunksForCurrentProvider();
     }
@@ -712,7 +717,8 @@ class YouTubeSubtitleController {
     }
 
     const chunkSize = getChunkSizeForProvider(this.settings.provider);
-    this.chunks = buildChunks(this.cues, chunkSize);
+    const windows = buildSentenceWindows(this.cues);
+    this.chunks = buildWindowChunks(windows, this.cues, chunkSize);
 
     try {
       const cachedMap = await sendRuntimeMessage<Record<number, Record<number, string>>>({
@@ -729,15 +735,8 @@ class YouTubeSubtitleController {
           const chunkIdx = Number(chunkIdxStr);
           const chunk = this.chunks[chunkIdx];
           if (!chunk || !translations) continue;
-          let applied = 0;
-          for (const cue of chunk.cues) {
-            const tr = translations[cue.id];
-            if (typeof tr === 'string' && tr.trim()) {
-              cue.translatedText = tr;
-              applied++;
-            }
-          }
-          if (applied === chunk.cues.length) {
+          applyWindowTranslations(chunk, translations);
+          if (chunk.cues.every((c) => !!c.translatedText?.trim())) {
             this.translatedChunks.add(chunkIdx);
           }
         }
@@ -817,6 +816,15 @@ class YouTubeSubtitleController {
       }
     }
 
+    const windows = chunk.windows ?? [];
+    if (windows.length === 0) {
+      // Defensive: chunks built without windows (YouTube fallback) need no provider call
+      this.translatedChunks.add(chunkIndex);
+      this.inFlightChunks.delete(chunkIndex);
+      return;
+    }
+    const cueById = new Map(chunk.cues.map((c) => [c.id, c]));
+
     try {
       const response = await sendRuntimeMessage<TranslateChunkResponse>({
         type: 'TRANSLATE_CHUNK',
@@ -826,10 +834,13 @@ class YouTubeSubtitleController {
         videoTitle: this.currentVideoTitle,
         channelName: this.currentChannelName,
         chunkIndex,
-        items: chunk.cues.map((c) => ({
-          id: c.id,
-          text: c.text,
-          maxChars: computeMaxRussianChars(c.endMs - c.startMs),
+        items: windows.map((w) => ({
+          id: w.id,
+          text: w.text,
+          maxChars: w.cueIds.reduce((sum, id) => {
+            const c = cueById.get(id);
+            return sum + (c ? computeMaxRussianChars(c.endMs - c.startMs) : 0);
+          }, 0),
         })),
         previousContext,
         settings: this.settings,
@@ -843,13 +854,13 @@ class YouTubeSubtitleController {
         if (response.resolvedModel) {
           this.resolvedModel = response.resolvedModel;
         }
-        for (const cue of chunk.cues) {
-          const tr = response.translations[cue.id];
-          if (typeof tr === 'string' && tr.trim()) {
-            cue.translatedText = tr.trim();
-          }
+        applyWindowTranslations(chunk, response.translations);
+        if (chunk.cues.every((c) => !!c.translatedText?.trim())) {
+          this.translatedChunks.add(chunkIndex);
+        } else {
+          const prevFails = this.failedChunks.get(chunkIndex) ?? 0;
+          this.failedChunks.set(chunkIndex, prevFails + 1);
         }
-        this.translatedChunks.add(chunkIndex);
         this.renderCurrentSubtitle();
         this.playerMenu.syncFromState();
         this.summaryPanel.onTranscriptUpdated();
@@ -931,7 +942,7 @@ class YouTubeSubtitleController {
       translatedText: c.text,
     }));
     this.cues = ruMerged;
-    this.chunks = buildChunks(this.cues, 12);
+    this.chunks = buildChunks(this.cues, 12).map((c) => ({ ...c, windows: [] }));
     this.translatedChunks = new Set(this.chunks.map((c) => c.chunkIndex));
     this.overlay.setStatusHint('');
     this.setStatus('ready', 'Резервный перевод YouTube активен');

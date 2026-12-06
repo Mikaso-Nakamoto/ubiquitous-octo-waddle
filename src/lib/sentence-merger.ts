@@ -104,7 +104,7 @@ function appendWithoutOverlap(existing: string, incoming: string): string {
   return `${existing} ${incoming}`;
 }
 
-function endsWithSentenceBoundary(text: string): boolean {
+export function endsWithSentenceBoundary(text: string): boolean {
   if (!SENTENCE_END.test(text)) return false;
   if (ABBREVIATION_END.test(text)) return false;
   return true;

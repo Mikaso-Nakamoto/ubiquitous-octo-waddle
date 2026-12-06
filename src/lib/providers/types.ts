@@ -82,7 +82,7 @@ export function buildLlmSystemPrompt(): string {
   return [
     'You are a professional English-to-Russian YouTube subtitle translator.',
     'Rules:',
-    '1. Translate each English subtitle segment independently into natural, concise Russian close in length to the English original for fast on-screen reading.',
+    '1. Each input item is a complete English sentence (occasionally an unavoidable fragment of a longer one). Translate each into natural, concise Russian, keeping it close in length to the English original for fast on-screen reading. Read in id order, the batch must form grammatically correct, fluent Russian — with correct endings, gender and number agreement.',
     '2. CRITICAL TIMING RULE: Keep STRICT 1-to-1 alignment between each numeric "id" and its own "en" text. NEVER move words between different IDs, NEVER merge two items, and NEVER skip an ID.',
     '3. Use the Video title and Channel name as context for brand, product, and person names (e.g., Anthropic, Claude).',
     '4. Keep established IT/AI/brand terms natural in Russian (API, LLM, Claude, Docker, React, prompt).',

@@ -274,7 +274,7 @@ export function formatTranscriptMarkdown(
   cues: ReadonlyArray<Pick<MergedCue, 'startMs' | 'text' | 'translatedText'>>,
   videoTitle: string,
   videoUrl: string,
-  preferRussian: boolean,
+  lang: 'ru' | 'en' | 'both',
 ): string {
   const lines: string[] = [];
   lines.push(`# Транскрипт: ${videoTitle || 'YouTube'}`);
@@ -282,8 +282,16 @@ export function formatTranscriptMarkdown(
   for (const cue of cues) {
     const sec = Math.floor(cue.startMs / 1000);
     const ts = formatTimestamp(sec);
-    const text = preferRussian ? cue.translatedText?.trim() || cue.text : cue.text;
-    lines.push(`- **${ts}** ${text}`);
+    const ru = cue.translatedText?.trim() || cue.text;
+    const en = cue.text;
+    if (lang === 'en') {
+      lines.push(`- **${ts}** ${en}`);
+    } else if (lang === 'ru') {
+      lines.push(`- **${ts}** ${ru}`);
+    } else {
+      lines.push(`- **${ts}** ${ru}`);
+      lines.push(`  *${en}*`);
+    }
   }
   return lines.join('\n');
 }

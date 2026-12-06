@@ -5,7 +5,18 @@ import {
 } from '../lib/summary';
 import type { MergedCue, VideoSummary } from '../types/captions';
 import type { GenerateSummaryResponse, TabVideoStatus } from '../types/messages';
-import type { ExtensionSettings } from '../types/settings';
+import type { ExtensionSettings, SubtitleLang } from '../types/settings';
+import { computeWordTimings, currentWordIndex, type WordTiming } from '../lib/word-timing';
+
+interface LineModel {
+  timings: WordTiming[];
+  spans: HTMLElement[];
+}
+
+interface CueWordModel {
+  en?: LineModel;
+  ru?: LineModel;
+}
 
 type PanelTab = 'summary' | 'transcript';
 type HostMode = 'sidebar' | 'drawer';
@@ -22,6 +33,7 @@ export interface SummaryPanelCallbacks {
     settings: ExtensionSettings,
   ) => Promise<VideoSummary | null>;
   generateSummary: (forceRefresh: boolean) => Promise<GenerateSummaryResponse>;
+  updateSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
 }
 
 const SIDEBAR_HOST_ID = 'babel-fish-sidebar-summary';
@@ -600,14 +612,39 @@ const PANEL_CSS = `
   border-color: rgba(62, 166, 255, 0.35);
 }
 
-.tr-text {
+.tr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tr-line {
   font-size: 13px;
   line-height: 1.42;
   color: #f1f1f1;
+  overflow-wrap: anywhere;
 }
 
-.tr-text.fallback {
+.tr-line.tr-en {
+  color: #a9a9a9;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.tr-line.fallback {
   color: #888888;
+  font-style: italic;
+}
+
+.tr-line .w {
+  border-radius: 3px;
+  transition: color 90ms ease, background-color 90ms ease;
+}
+
+.tr-line .w-cur {
+  background: rgba(255, 213, 79, 0.32);
+  color: #ffd54f;
 }
 
 .tr-empty {
@@ -626,8 +663,10 @@ export class SummaryPanel {
   private drawerOpen = false;
   private userPoppedOut = false;
   private activeTab: PanelTab = 'summary';
-  private preferRussian = true;
   private searchQuery = '';
+  private wordModels = new Map<number, CueWordModel>();
+  private lastWordCueId = -1;
+  private lastWordIdx: Record<'en' | 'ru', number> = { en: -1, ru: -1 };
 
   private activeSummary: VideoSummary | null = null;
   private isGenerating = false;
@@ -637,6 +676,35 @@ export class SummaryPanel {
   private lastVideoId: string | null = null;
   private lastActiveChapterIdx = -1;
   private lastActiveCueId = -1;
+
+  private getLangMode(): SubtitleLang {
+    return this.callbacks.getSettings().subtitleLang;
+  }
+
+  private buildWordLine(
+    text: string,
+    cue: MergedCue,
+    line: 'en' | 'ru',
+    isFallback = false,
+  ): { el: HTMLElement } & LineModel {
+    const clean = text.trim();
+    const el = document.createElement('span');
+    el.className = `tr-line tr-${line}${isFallback ? ' fallback' : ''}`;
+    const timings = computeWordTimings(clean, cue.startMs, cue.endMs);
+    const spans: HTMLElement[] = [];
+    const words = clean.split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      const w = document.createElement('span');
+      w.className = 'w';
+      w.textContent = words[i];
+      el.appendChild(w);
+      if (i < words.length - 1) {
+        el.appendChild(document.createTextNode(' '));
+      }
+      spans.push(w);
+    }
+    return { el, timings, spans };
+  }
 
   private sidebarHost: HTMLDivElement | null = null;
   private drawerHost: HTMLDivElement | null = null;
@@ -799,12 +867,15 @@ export class SummaryPanel {
       const timeMs = timeSec * 1000;
       const cues = this.callbacks.getCues();
       let activeId = -1;
+      let activeCue: MergedCue | null = null;
       for (let i = 0; i < cues.length; i++) {
         if (timeMs >= cues[i].startMs && timeMs <= cues[i].endMs) {
           activeId = cues[i].id;
+          activeCue = cues[i];
           break;
         }
       }
+      this.updateWordHighlight(activeCue, timeMs);
       if (activeId !== this.lastActiveCueId) {
         this.lastActiveCueId = activeId;
         const rows = this.activeShadow.querySelectorAll<HTMLElement>('.tr-row');
@@ -831,6 +902,53 @@ export class SummaryPanel {
           }
         }
       }
+    }
+  }
+
+  private updateWordHighlight(cue: MergedCue | null, timeMs: number): void {
+    if (!cue) {
+      if (this.lastWordCueId !== -1) {
+        this.clearWordHighlight(this.lastWordCueId);
+        this.lastWordCueId = -1;
+        this.lastWordIdx = { en: -1, ru: -1 };
+      }
+      return;
+    }
+    if (this.lastWordCueId !== cue.id) {
+      this.clearWordHighlight(this.lastWordCueId);
+      this.lastWordCueId = cue.id;
+      this.lastWordIdx = { en: -1, ru: -1 };
+    }
+    const model = this.wordModels.get(cue.id);
+    if (!model) return;
+    for (const line of ['en', 'ru'] as const) {
+      const m = model[line];
+      const prevIdx = this.lastWordIdx[line];
+      if (!m) {
+        this.lastWordIdx[line] = -1;
+        continue;
+      }
+      const idx = currentWordIndex(m.timings, timeMs);
+      if (idx === prevIdx) continue;
+      if (prevIdx >= 0) m.spans[prevIdx]?.classList.remove('w-cur');
+      if (idx >= 0) m.spans[idx]?.classList.add('w-cur');
+      this.lastWordIdx[line] = idx;
+    }
+  }
+
+  private clearWordHighlight(cueId: number): void {
+    if (cueId < 0) return;
+    const model = this.wordModels.get(cueId);
+    if (!model) return;
+    model.en?.spans.forEach((s) => s.classList.remove('w-cur'));
+    model.ru?.spans.forEach((s) => s.classList.remove('w-cur'));
+  }
+
+  /** Called by the content script when settings change outside the panel (e.g. drag reset) */
+  onExternalSettingsChanged(): void {
+    if (this.activeTab === 'transcript' && this.isWorkspaceVisible()) {
+      this.renderTranscriptControls();
+      this.renderTranscriptList();
     }
   }
 
@@ -1047,7 +1165,7 @@ export class SummaryPanel {
           this.callbacks.getCues(),
           title,
           location.href,
-          this.preferRussian,
+          this.getLangMode(),
         );
       }
       if (!md) return;
@@ -1103,15 +1221,15 @@ export class SummaryPanel {
     });
 
     shadow.querySelector('#sp-lang-ru')?.addEventListener('click', () => {
-      this.preferRussian = true;
-      this.renderTranscriptControls();
-      this.renderTranscriptList();
+      void this.callbacks.updateSettings({ subtitleLang: 'ru' });
     });
 
     shadow.querySelector('#sp-lang-en')?.addEventListener('click', () => {
-      this.preferRussian = false;
-      this.renderTranscriptControls();
-      this.renderTranscriptList();
+      void this.callbacks.updateSettings({ subtitleLang: 'en' });
+    });
+
+    shadow.querySelector('#sp-lang-both')?.addEventListener('click', () => {
+      void this.callbacks.updateSettings({ subtitleLang: 'both' });
     });
 
     const trList = shadow.querySelector<HTMLElement>('#sp-tr-list');
@@ -1275,8 +1393,10 @@ export class SummaryPanel {
   private renderTranscriptControls(): void {
     const s = this.activeShadow;
     if (!s) return;
-    s.querySelector('#sp-lang-ru')?.classList.toggle('active', this.preferRussian);
-    s.querySelector('#sp-lang-en')?.classList.toggle('active', !this.preferRussian);
+    const mode = this.getLangMode();
+    s.querySelector('#sp-lang-ru')?.classList.toggle('active', mode === 'ru');
+    s.querySelector('#sp-lang-en')?.classList.toggle('active', mode === 'en');
+    s.querySelector('#sp-lang-both')?.classList.toggle('active', mode === 'both');
   }
 
   private renderTranscriptList(): void {
@@ -1305,6 +1425,11 @@ export class SummaryPanel {
       return;
     }
 
+    const mode = this.getLangMode();
+    this.wordModels.clear();
+    this.lastWordCueId = -1;
+    this.lastWordIdx = { en: -1, ru: -1 };
+
     const frag = document.createDocumentFragment();
     for (const cue of filtered) {
       const row = document.createElement('button');
@@ -1317,18 +1442,33 @@ export class SummaryPanel {
       pill.className = 'ts-pill';
       pill.textContent = formatTimestamp(sec);
 
-      const span = document.createElement('span');
       const hasRu = Boolean(cue.translatedText?.trim());
-      if (this.preferRussian && hasRu) {
-        span.className = 'tr-text';
-        span.textContent = cue.translatedText!.trim();
+      const ruText = hasRu ? cue.translatedText!.trim() : cue.text;
+      const model: CueWordModel = {};
+
+      if (mode === 'both') {
+        const stack = document.createElement('div');
+        stack.className = 'tr-stack';
+        const enLine = this.buildWordLine(cue.text, cue, 'en');
+        const ruLine = this.buildWordLine(ruText, cue, 'ru', !hasRu);
+        stack.appendChild(enLine.el);
+        stack.appendChild(ruLine.el);
+        row.appendChild(stack);
+        model.en = enLine;
+        model.ru = ruLine;
+      } else if (mode === 'ru') {
+        const ruLine = this.buildWordLine(ruText, cue, 'ru', !hasRu);
+        row.appendChild(ruLine.el);
+        model.ru = ruLine;
       } else {
-        span.className = this.preferRussian ? 'tr-text fallback' : 'tr-text';
-        span.textContent = cue.text;
+        const enLine = this.buildWordLine(cue.text, cue, 'en');
+        row.appendChild(enLine.el);
+        model.en = enLine;
       }
 
-      row.appendChild(pill);
-      row.appendChild(span);
+      this.wordModels.set(cue.id, model);
+
+      row.insertBefore(pill, row.firstChild);
       row.addEventListener('click', () => {
         this.callbacks.seekTo(cue.startMs / 1000);
       });
@@ -1425,6 +1565,7 @@ export class SummaryPanel {
               <div class="lang-toggle">
                 <button type="button" id="sp-lang-ru" class="lang-opt active">RU</button>
                 <button type="button" id="sp-lang-en" class="lang-opt">EN</button>
+                <button type="button" id="sp-lang-both" class="lang-opt" title="Оба языка: английский приглушенно, русский белым">RU/EN</button>
               </div>
               <button type="button" id="sp-btn-locate" class="icon-btn" title="К текущему моменту">⌖</button>
             </div>

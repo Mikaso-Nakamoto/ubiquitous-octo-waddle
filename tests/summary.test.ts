@@ -85,16 +85,25 @@ Planning chapters...
     expect(md).toContain('- Главный тезис один.');
     expect(md).toContain('[01:05](https://www.youtube.com/watch?v=JpGtOfSgR-c&t=65s)');
 
+    const cues = [
+      { startMs: 8000, text: 'Hello everyone', translatedText: 'Всем привет' },
+      { startMs: 15000, text: 'Untranslated tail' },
+    ];
     const trMd = formatTranscriptMarkdown(
-      [
-        { startMs: 8000, text: 'Hello everyone', translatedText: 'Всем привет' },
-        { startMs: 15000, text: 'Untranslated tail' },
-      ],
+      cues,
       'AI Fluency Lesson 1',
       'https://www.youtube.com/watch?v=JpGtOfSgR-c',
-      true,
+      'ru',
     );
     expect(trMd).toContain('**00:08** Всем привет');
     expect(trMd).toContain('**00:15** Untranslated tail');
+
+    const enMd = formatTranscriptMarkdown(cues, 't', '', 'en');
+    expect(enMd).toContain('**00:08** Hello everyone');
+    expect(enMd).not.toContain('Всем привет');
+
+    const bothMd = formatTranscriptMarkdown(cues, 't', '', 'both');
+    expect(bothMd).toContain('**00:08** Всем привет');
+    expect(bothMd).toContain('*Hello everyone*');
   });
 });

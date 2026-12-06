@@ -136,6 +136,7 @@ class YouTubeSubtitleController {
 
     this.summaryPanel = new SummaryPanel({
       getSettings: () => this.settings,
+      updateSettings: (patch) => this.updateSettings(patch),
       getStatus: () => this.getStatusSnapshot(),
       getCues: () => this.cues,
       getCurrentTimeSec: () => this.videoEl?.currentTime ?? 0,
@@ -344,6 +345,7 @@ class YouTubeSubtitleController {
     this.overlay.setSubtitlePosition(next.subtitlePosition);
     this.playerMenu.syncFromState();
     this.renderCurrentSubtitle();
+    this.summaryPanel.onExternalSettingsChanged();
 
     const providerChanged =
       prev.provider !== next.provider ||

@@ -100,6 +100,10 @@ export class SubtitleOverlay {
           display: none;
         }
         .cue {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 2px;
           width: fit-content;
           max-width: min(82%, 860px);
           padding: 0.22em 0.5em;
@@ -233,10 +237,7 @@ export class SubtitleOverlay {
           <span>Вернуть вниз</span>
         </button>
         <div class="status-pill"><span class="status-text"></span></div>
-        <div class="cue" title="Потяните субтитры, чтобы переместить">
-          <div class="cue-line cue-en"></div>
-          <div class="cue-line cue-ru"></div>
-        </div>
+        <div class="cue" title="Потяните субтитры, чтобы переместить"><div class="cue-line cue-en"></div><div class="cue-line cue-ru"></div></div>
       </div>
     `;
 

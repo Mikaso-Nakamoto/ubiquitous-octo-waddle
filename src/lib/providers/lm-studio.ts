@@ -252,7 +252,7 @@ export class LmStudioProvider implements TranslationProvider {
             `Translate the following segment${contextPrefix} into Russian, without additional explanation. Keep proper nouns and brand names in their original spelling.\n\n${item.text}`,
             null,
             signal,
-            45000,
+            60000, // HY-MT2-7B over a remote (VPN/LAN) endpoint can be slow on long segments
             0.05,
           );
           translations[item.id] = cleanSingleLineTranslation(item.text, raw);

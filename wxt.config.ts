@@ -25,6 +25,7 @@ export default defineConfig({
         : ['storage'],
       host_permissions: [
         'https://www.youtube.com/*',
+        'https://i.ytimg.com/*',
         'https://translate.googleapis.com/*',
         'http://127.0.0.1/*',
         'http://localhost/*',

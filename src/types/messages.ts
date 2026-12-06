@@ -156,6 +156,10 @@ export type RuntimeRequest =
       cues: Array<{ startMs: number; endMs: number; text: string }>;
       settings: ExtensionSettings;
       forceRefresh?: boolean;
+    }
+  | {
+      type: 'GET_VIDEO_THUMBNAIL';
+      videoId: string;
     };
 
 export type GenerateSummaryResponse =
@@ -189,3 +193,13 @@ export interface HealthCheckResponse {
   models?: string[];
   resolvedModel?: string;
 }
+
+export type ThumbnailResponse =
+  | {
+      ok: true;
+      dataUrl: string;
+    }
+  | {
+      ok: false;
+      error?: string;
+    };

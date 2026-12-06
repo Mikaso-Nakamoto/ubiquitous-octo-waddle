@@ -21,6 +21,7 @@ import type {
   GenerateSummaryResponse,
   HealthCheckResponse,
   RuntimeRequest,
+  ThumbnailResponse,
   TranslateChunkResponse,
 } from '../types/messages';
 import type { ExtensionSettings } from '../types/settings';
@@ -167,6 +168,9 @@ export default defineBackground({
 
           case 'GENERATE_SUMMARY':
             return handleGenerateSummary(req);
+
+          case 'GET_VIDEO_THUMBNAIL':
+            return handleGetVideoThumbnail(req);
 
           default:
             return undefined;
@@ -410,6 +414,50 @@ async function handleHealthCheck(
     return {
       ok: false,
       message: err instanceof Error ? err.message : 'Ошибка проверки соединения',
+    };
+  }
+}
+
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;
+
+/**
+ * Fetches the YouTube thumbnail for palette sampling.
+ * Extension event page is not subject to page CORS, so this works without
+ * changing anything on youtube.com.
+ */
+async function handleGetVideoThumbnail(
+  req: Extract<RuntimeRequest, { type: 'GET_VIDEO_THUMBNAIL' }>,
+): Promise<ThumbnailResponse> {
+  try {
+    if (!VIDEO_ID_RE.test(req.videoId)) {
+      return { ok: false, error: 'invalid videoId' };
+    }
+    // hqdefault exists for every video (480×360)
+    const res = await fetch(
+      `https://i.ytimg.com/vi/${encodeURIComponent(req.videoId)}/hqdefault.jpg`,
+      { cache: 'force-cache' },
+    );
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    const buffer = await res.arrayBuffer();
+    if (buffer.byteLength === 0 || buffer.byteLength > 2_000_000) {
+      return { ok: false, error: 'empty or too large' };
+    }
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return {
+      ok: true,
+      dataUrl: `data:image/jpeg;base64,${btoa(binary)}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'thumbnail fetch failed',
     };
   }
 }

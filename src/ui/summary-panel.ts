@@ -688,6 +688,19 @@ export class SummaryPanel {
     this.activeShadow?.querySelector('.shell')?.classList.remove('open');
   }
 
+  /** Toggles the right-edge (fullscreen) drawer; used by the wall pull tab. */
+  toggleEdgeDrawer(): void {
+    if (this.mode === 'drawer' && this.drawerOpen) {
+      this.closeDrawer();
+      return;
+    }
+    this.switchToMode('drawer', true);
+  }
+
+  isEdgeDrawerOpen(): boolean {
+    return this.mode === 'drawer' && this.drawerOpen;
+  }
+
   onTranscriptUpdated(): void {
     if (!this.activeShadow) return;
     this.updateTranscriptTabLabel();

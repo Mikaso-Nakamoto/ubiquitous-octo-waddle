@@ -29,6 +29,7 @@ import {
   type RuntimeRequest,
   type TabTranscriptPayload,
   type TabVideoStatus,
+  type ThumbnailResponse,
   type TranslateChunkResponse,
 } from '../types/messages';
 import type { ExtensionSettings } from '../types/settings';
@@ -36,6 +37,7 @@ import { SubtitleOverlay } from '../ui/overlay';
 import { PlayerToggleButton } from '../ui/player-button';
 import { PlayerSettingsMenu } from '../ui/player-menu';
 import { SummaryPanel } from '../ui/summary-panel';
+import { EdgePullHandle } from '../ui/edge-pull-handle';
 
 function getWatchVideoId(): string | null {
   if (location.pathname !== '/watch') return null;
@@ -80,6 +82,7 @@ class YouTubeSubtitleController {
   private playerBtn: PlayerToggleButton;
   private playerMenu: PlayerSettingsMenu;
   private summaryPanel: SummaryPanel;
+  private edgeHandle: EdgePullHandle;
 
   private currentVideoId: string | null = null;
   private currentVideoTitle = '';
@@ -162,6 +165,26 @@ class YouTubeSubtitleController {
       },
     });
 
+    this.edgeHandle = new EdgePullHandle({
+      getVideoId: () => this.currentVideoId,
+      isDrawerOpen: () => this.summaryPanel.isEdgeDrawerOpen(),
+      toggleDrawer: () => {
+        this.summaryPanel.toggleEdgeDrawer();
+        window.setTimeout(() => this.edgeHandle.refreshOpenState(), 60);
+      },
+      fetchThumbnailDataUrl: async (videoId) => {
+        try {
+          const res = await sendRuntimeMessage<ThumbnailResponse>({
+            type: 'GET_VIDEO_THUMBNAIL',
+            videoId,
+          });
+          return res?.ok ? res.dataUrl : null;
+        } catch {
+          return null;
+        }
+      },
+    });
+
     this.playerMenu = new PlayerSettingsMenu({
       getSettings: () => this.settings,
       updateSettings: async (patch) => {
@@ -206,6 +229,8 @@ class YouTubeSubtitleController {
       } else if (vid && this.playerEl) {
         this.playerBtn.mount(this.playerEl);
         this.summaryPanel.ensureMounted();
+        this.edgeHandle.mount(this.playerEl);
+        this.edgeHandle.refreshOpenState();
       }
     }, 1500);
 
@@ -449,6 +474,7 @@ class YouTubeSubtitleController {
       this.playerBtn.mount(player);
       this.playerMenu.mount(player);
       this.summaryPanel.mount(player);
+      this.edgeHandle.mount(player);
 
       this.attachVideoListeners(video);
       this.syncPlayerButton();

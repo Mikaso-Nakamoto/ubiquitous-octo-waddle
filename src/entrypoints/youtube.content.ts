@@ -5,6 +5,7 @@ import {
   planChunksToTranslate,
 } from '../lib/chunk-planner';
 import { findActiveCue, getActiveSubtitleSegment } from '../lib/cue-search';
+import { applyGlossaryToCues, extractGlossaryTerms } from '../lib/glossary';
 import { parseTimedTextPayload } from '../lib/json3-parser';
 import {
   computeCuesFingerprint,
@@ -623,14 +624,18 @@ class YouTubeSubtitleController {
     this.capturedEnglishUrl = msg.url;
     this.capturedTrackKind = normalizedKind;
 
-    const merged = mergeRawCuesIntoSentences(rawCues, {
-      isManualTrack: normalizedKind === 'manual',
-    });
+    const glossaryTerms = extractGlossaryTerms(this.currentVideoTitle, this.currentChannelName);
+    const merged = applyGlossaryToCues(
+      mergeRawCuesIntoSentences(rawCues, {
+        isManualTrack: normalizedKind === 'manual',
+      }),
+      glossaryTerms,
+    );
     if (merged.length === 0) return;
 
     this.cues = merged;
     const fp = computeCuesFingerprint(merged);
-    this.trackKey = `${msg.lang}:${normalizedKind}:v3:${fp}`;
+    this.trackKey = `${msg.lang}:${normalizedKind}:v4:${fp}`;
     this.summaryPanel.onTranscriptUpdated();
     void this.rebindChunksForCurrentProvider();
   }

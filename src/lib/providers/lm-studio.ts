@@ -224,10 +224,21 @@ export class LmStudioProvider implements TranslationProvider {
     const model = await this.resolveModel(signal);
 
     // Dedicated MT models (e.g. Tencent HY-MT2-7B) are trained for single-segment
-    // translation without JSON wrappers; forcing multi-cue JSON schemas causes them to
-    // merge split sentences across IDs and shift timestamps. Translating each cue natively
-    // is faster in total tokens, 100% immune to ID shifting, and maximizes MT accuracy.
+    // translation; multi-cue JSON schemas make them merge sentences across IDs and shift
+    // timestamps. Per-cue native translation keeps 100% alignment and we still pass the
+    // video title + channel so brands (e.g. "Anthropic" misheard by ASR as "entropic")
+    // are not translated literally. Cue text itself is also glossary-corrected upstream.
     if (isDedicatedMtModel(model)) {
+      const contextBits: string[] = [];
+      if (input.videoTitle.trim()) {
+        contextBits.push(`the video "${input.videoTitle.trim()}"`);
+      }
+      if (input.channelName?.trim()) {
+        contextBits.push(`the YouTube channel "${input.channelName.trim()}"`);
+      }
+      const contextPrefix =
+        contextBits.length > 0 ? `, a segment from ${contextBits.join(' on ')},` : '';
+
       const translations: Record<number, string> = {};
       for (const item of input.items) {
         if (signal.aborted) {
@@ -236,7 +247,7 @@ export class LmStudioProvider implements TranslationProvider {
         const raw = await this.runChat(
           model,
           null,
-          `Translate the following segment into Russian, without additional explanation.\n\n${item.text}`,
+          `Translate the following segment${contextPrefix} into Russian, without additional explanation. Keep proper nouns and brand names in their original spelling.\n\n${item.text}`,
           null,
           signal,
           45000,

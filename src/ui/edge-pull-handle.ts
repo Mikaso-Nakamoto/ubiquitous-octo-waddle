@@ -1,4 +1,3 @@
-import { CINEMA_EDGE_GAP, CINEMA_PANEL_WIDTH, computeCinemaScale, pseudoRandom01 } from '../lib/cinema';
 import { FALLBACK_PALETTE, extractPalette, type Rgb, type VideoPalette } from '../lib/palette';
 
 const rgba = (c: Rgb, a: number): string =>
@@ -31,30 +30,13 @@ const HANDLE_CSS = `
 .wrap {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 67;
   pointer-events: none;
   overflow: hidden;
   --bf-accent: #ff8a5c;
   --bf-line: #ffc9ad;
   --bf-glow: rgba(255, 138, 92, 0.5);
   --bf-glow-soft: rgba(255, 138, 92, 0.28);
-}
-
-/* ===== Fullscreen perimeter frame (cinema mode only) ===== */
-.perimeter {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  filter: blur(1.7px) saturate(1.3);
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity 0.5s ease;
-}
-
-.wrap[data-cinema="true"] .perimeter {
-  opacity: 1;
 }
 
 /* ===== Right-edge "breathing wall": vertical line waves (visible on hover/focus only) ===== */
@@ -66,7 +48,7 @@ const HANDLE_CSS = `
   width: ${WALL_WIDTH_PX}px;
   opacity: 0;
   transform: translateX(16px);
-  transition: opacity 0.5s ease 0.02s, transform 0.6s cubic-bezier(0.2, 0.7, 0.25, 1);
+  transition: opacity 0.3s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   -webkit-mask-image: linear-gradient(to left, #000 34%, rgba(0, 0, 0, 0.6) 66%, transparent 100%);
   mask-image: linear-gradient(to left, #000 34%, rgba(0, 0, 0, 0.6) 66%, transparent 100%);
 }
@@ -76,8 +58,7 @@ const HANDLE_CSS = `
   transform: translateX(0);
 }
 
-.wrap[data-open="true"] .wall,
-.wrap[data-cinema="true"] .wall {
+.wrap[data-open="true"] .wall {
   opacity: 0 !important;
   transform: translateX(16px) !important;
 }
@@ -133,8 +114,8 @@ const HANDLE_CSS = `
     color 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.25s ease,
-    opacity 0.28s ease,
-    transform 0.28s ease;
+    opacity 0.25s ease,
+    transform 0.25s ease;
 }
 
 /* vertical "seam light" right at the wall */
@@ -180,7 +161,7 @@ const HANDLE_CSS = `
     0 0 0 2px var(--bf-glow);
 }
 
-/* Panel is open — hide the pull tab (close via ✕ in the panel or Esc) */
+/* Drawer is already open — hide the pull tab entirely (the drawer has its own close button) */
 .wrap[data-open="true"] .tab {
   opacity: 0;
   transform: translateX(12px);
@@ -197,16 +178,14 @@ const HANDLE_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .tab-icon,
-  .wall,
-  .perimeter {
+  .wall {
     transition: none !important;
   }
 }
 `;
 
 const HANDLE_MARKUP = `
-  <div class="wrap" data-open="false" data-cinema="false">
-    <canvas class="perimeter" width="480" height="270" aria-hidden="true"></canvas>
+  <div class="wrap" data-open="false">
     <div class="wall" aria-hidden="true">
       <canvas class="waves" width="96" height="288"></canvas>
       <div class="veil"></div>
@@ -221,19 +200,10 @@ const HANDLE_MARKUP = `
   </div>
 `;
 
-interface SavedStyle {
-  el: HTMLElement;
-  prop: string;
-  prev: string;
-  had: boolean;
-  priority: string;
-}
-
 /**
- * Fullscreen-only right-edge pull tab: reveals the summary/transcript panel.
- * Opening switches the fullscreen player into an experimental "cinema" stage:
- * the video shrinks toward the left edge, neon line waves frame the whole
- * screen perimeter, and the panel is docked to the right wall.
+ * Fullscreen-only right-edge pull tab: reveals the summary/transcript drawer
+ * and bathes the right "wall" in animated vertical waves derived from the
+ * video's own thumbnail tones.
  */
 export class EdgePullHandle {
   private callbacks: EdgePullHandleCallbacks;
@@ -243,8 +213,6 @@ export class EdgePullHandle {
   private tab: HTMLButtonElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
-  private perimeter: HTMLCanvasElement | null = null;
-  private pctx: CanvasRenderingContext2D | null = null;
   private playerEl: HTMLElement | null = null;
 
   private palette: VideoPalette = { ...FALLBACK_PALETTE };
@@ -259,39 +227,14 @@ export class EdgePullHandle {
   private reduceMotion = false;
   private listenersBound = false;
 
-  private cinema = false;
-  private cinemaFadeStart = 0;
-  private wallFadeStart = 0;
-  private savedStyles: SavedStyle[] = [];
-
   private onFullscreenChange = () => {
-    const fullscreen = Boolean(document.fullscreenElement);
-    if (!fullscreen) {
-      this.teardownCinema();
-    }
     this.applyVisibility();
-    this.resizeCanvases();
+    this.resizeCanvasToPlayer();
     void this.ensurePalette();
   };
 
   private onWindowResize = () => {
-    this.resizeCanvases();
-    if (this.cinema) this.reapplyCinemaScale();
-  };
-
-  private onKeyDownCapture = (e: KeyboardEvent) => {
-    // Instantly tear cinema down when the panel closes via Esc
-    if (e.key === 'Escape' && this.cinema) {
-      window.setTimeout(() => this.refreshOpenState(), 80);
-    }
-  };
-
-  private onDrawerClosed = () => {
-    // Panel was closed from its own ✕ button — fold the cinema stage back
-    if (this.cinema) {
-      this.teardownCinema();
-    }
-    this.refreshOpenState();
+    this.resizeCanvasToPlayer();
   };
 
   constructor(callbacks: EdgePullHandleCallbacks) {
@@ -318,15 +261,11 @@ export class EdgePullHandle {
       this.tab = null;
       this.canvas = null;
       this.ctx = null;
-      this.perimeter = null;
-      this.pctx = null;
     }
     this.ensureMounted();
     if (!this.listenersBound) {
       document.addEventListener('fullscreenchange', this.onFullscreenChange);
       window.addEventListener('resize', this.onWindowResize);
-      window.addEventListener('keydown', this.onKeyDownCapture, true);
-      window.addEventListener('babel-fish:drawer-closed', this.onDrawerClosed);
       this.listenersBound = true;
     }
     this.applyVisibility();
@@ -336,11 +275,8 @@ export class EdgePullHandle {
   unmount(): void {
     document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     window.removeEventListener('resize', this.onWindowResize);
-    window.removeEventListener('keydown', this.onKeyDownCapture, true);
-    window.removeEventListener('babel-fish:drawer-closed', this.onDrawerClosed);
     this.listenersBound = false;
     this.stopLoop();
-    this.teardownCinema();
     this.host?.remove();
     this.host = null;
     this.playerEl = null;
@@ -348,118 +284,59 @@ export class EdgePullHandle {
     this.tab = null;
     this.canvas = null;
     this.ctx = null;
-    this.perimeter = null;
-    this.pctx = null;
   }
 
   refreshOpenState(): void {
     const open = this.callbacks.isDrawerOpen();
-    if (!open && this.cinema) {
-      // Panel was closed externally (✕ / Esc) — fold the cinema stage back
-      this.teardownCinema();
-    }
     this.wrap?.setAttribute('data-open', open ? 'true' : 'false');
     this.tab?.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
-  /* ============================== Cinema stage ============================== */
-
-  private saveStyle(el: HTMLElement, prop: string): void {
-    this.savedStyles.push({
-      el,
-      prop,
-      prev: el.style.getPropertyValue(prop),
-      had: el.style.getPropertyValue(prop) !== '',
-      priority: el.style.getPropertyPriority(prop),
-    });
-  }
-
-  private setStyle(el: HTMLElement, prop: string, value: string): void {
-    this.saveStyle(el, prop);
-    el.style.setProperty(prop, value);
-  }
-
-  private setCinema(on: boolean): void {
-    if (on === this.cinema) return;
-    if (on) {
-      const p = this.playerEl;
-      if (!p) return;
-      this.cinema = true;
-      this.cinemaFadeStart = performance.now();
-      this.applyCinemaStyles();
-      this.wrap?.setAttribute('data-cinema', 'true');
-      if (this.reduceMotion) this.drawPerimeter(3.1);
-      this.startLoop();
-    } else {
-      this.teardownCinema();
+  private ensureMounted(): void {
+    if (!this.playerEl) return;
+    if (this.host && this.playerEl.contains(this.host)) {
+      this.setWrapDisplay(this.isFullscreen());
+      return;
     }
-  }
 
-  private teardownCinema(): void {
-    if (!this.cinema && this.savedStyles.length === 0) return;
-    this.cinema = false;
-    for (let i = this.savedStyles.length - 1; i >= 0; i--) {
-      const s = this.savedStyles[i];
-      try {
-        if (s.had) {
-          s.el.style.setProperty(s.prop, s.prev, s.priority);
-        } else {
-          s.el.style.removeProperty(s.prop);
-        }
-      } catch {
-        // Element may be gone
+    this.playerEl.querySelector(`#${HANDLE_HOST_ID}`)?.remove();
+    const host = document.createElement('div');
+    host.id = HANDLE_HOST_ID;
+    host.style.cssText = 'position:absolute;inset:0;z-index:67;pointer-events:none;';
+
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `<style>${HANDLE_CSS}</style>${HANDLE_MARKUP}`;
+    this.playerEl.appendChild(host);
+
+    this.host = host;
+    this.wrap = shadow.querySelector<HTMLElement>('.wrap');
+    this.tab = shadow.querySelector<HTMLButtonElement>('.tab');
+    this.canvas = shadow.querySelector<HTMLCanvasElement>('.waves');
+    this.ctx = this.canvas?.getContext('2d') ?? null;
+
+    if (this.tab) {
+      this.tab.addEventListener('pointerenter', () => this.showWall());
+      this.tab.addEventListener('pointerleave', () => this.scheduleHideWall());
+      this.tab.addEventListener('focus', () => this.showWall());
+      this.tab.addEventListener('blur', () => this.scheduleHideWall(80));
+      this.tab.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.callbacks.toggleDrawer();
+        this.hideWallImmediate();
+        // Let the drawer state settle, then reflect it on the tab
+        window.setTimeout(() => this.refreshOpenState(), 40);
+      });
+      // Keep YouTube from stealing the gesture stream
+      for (const ev of ['mousedown', 'pointerdown', 'dblclick', 'wheel']) {
+        this.tab.addEventListener(ev, (e) => e.stopPropagation());
       }
     }
-    this.savedStyles = [];
-    this.wrap?.setAttribute('data-cinema', 'false');
-    if (!this.wallVisible) this.stopLoop();
+
+    this.refreshOpenState();
+    this.resizeCanvasToPlayer();
+    this.applyPaletteVars();
+    this.setWrapDisplay(this.isFullscreen());
   }
-
-  private applyCinemaStyles(): void {
-    const p = this.playerEl;
-    if (!p) return;
-    const panelW = CINEMA_PANEL_WIDTH;
-    const scale = computeCinemaScale(p.clientWidth, panelW);
-    const accent = this.palette.accent;
-
-    const video = p.querySelector<HTMLElement>('video.html5-main-video');
-    if (video) {
-      this.setStyle(video, 'transform', `scale(${scale})`);
-      this.setStyle(video, 'transform-origin', '0% 50%');
-      this.setStyle(video, 'border-radius', '14px');
-      this.setStyle(
-        video,
-        'box-shadow',
-        `0 0 74px -10px ${rgba(accent, 0.4)}, 0 8px 38px rgba(0, 0, 0, 0.65)`,
-      );
-    }
-    const inset = `${panelW + CINEMA_EDGE_GAP}px`;
-    for (const sel of [
-      '.ytp-chrome-top',
-      '.ytp-chrome-bottom',
-      '.ytp-gradient-top',
-      '.ytp-gradient-bottom',
-    ]) {
-      const el = p.querySelector<HTMLElement>(sel);
-      if (el) this.setStyle(el, 'right', inset);
-    }
-    this.setStyle(
-      p,
-      'background',
-      `radial-gradient(130% 135% at 28% 50%, ${rgba(accent, 0.1)} 0%, #060608 60%)`,
-    );
-  }
-
-  private reapplyCinemaScale(): void {
-    const p = this.playerEl;
-    if (!p) return;
-    const video = p.querySelector<HTMLElement>('video.html5-main-video');
-    if (!video) return;
-    const scale = computeCinemaScale(p.clientWidth, CINEMA_PANEL_WIDTH);
-    video.style.setProperty('transform', `scale(${scale})`);
-  }
-
-  /* ============================== Wall & perimeter ============================== */
 
   private isFullscreen(): boolean {
     return Boolean(document.fullscreenElement);
@@ -481,33 +358,19 @@ export class EdgePullHandle {
     }
   }
 
-  private resizeCanvases(): void {
-    if (!this.playerEl) return;
-    if (this.canvas) {
-      const height = Math.max(200, Math.floor(this.playerEl.clientHeight / 2));
-      if (this.canvas.height !== height) {
-        this.canvas.height = height;
-        this.canvas.width = 96;
-      }
-    }
-    if (this.perimeter) {
-      const width = 480;
-      const aspect =
-        this.playerEl.clientHeight / Math.max(1, this.playerEl.clientWidth);
-      const height = Math.max(150, Math.round(width * aspect));
-      if (this.perimeter.width !== width || this.perimeter.height !== height) {
-        this.perimeter.width = width;
-        this.perimeter.height = height;
-      }
+  private resizeCanvasToPlayer(): void {
+    if (!this.canvas || !this.playerEl) return;
+    const height = Math.max(200, Math.floor(this.playerEl.clientHeight / 2));
+    if (this.canvas.height !== height) {
+      this.canvas.height = height;
+      this.canvas.width = 96;
     }
   }
 
   private showWall(): void {
-    if (this.cinema) return; // perimeter is showing instead
-    if (this.wrap?.dataset.open === 'true') return;
+    if (this.wrap?.dataset.open === 'true') return; // drawer open — tab hidden, no wall
     if (!this.wallVisible) {
       this.wallVisible = true;
-      this.wallFadeStart = performance.now();
       this.wrap?.classList.add('wall-on');
       this.startLoop();
     }
@@ -530,28 +393,24 @@ export class EdgePullHandle {
       window.clearTimeout(this.hideTimer);
       this.hideTimer = null;
     }
+    // Fade out, then stop the render loop
     window.setTimeout(() => {
-      if (!this.wallVisible && !this.cinema) this.stopLoop();
-    }, 520);
+      if (!this.wallVisible) this.stopLoop();
+    }, 380);
   }
 
   private startLoop(): void {
     if (this.rafId !== null || this.reduceMotion) {
-      if (this.reduceMotion) {
-        this.drawFrame(2.4);
-        this.drawPerimeter(3.1);
-      }
+      if (this.reduceMotion) this.drawFrame(2.4); // single static crest pattern
       return;
     }
     this.frameStart = performance.now();
     const tick = (now: number) => {
-      if (!this.wallVisible && !this.cinema) {
+      if (!this.wallVisible) {
         this.rafId = null;
         return;
       }
-      const t = (now - this.frameStart) / 1000;
-      if (this.wallVisible) this.drawFrame(t);
-      if (this.cinema) this.drawPerimeter(t);
+      this.drawFrame((now - this.frameStart) / 1000);
       this.rafId = window.requestAnimationFrame(tick);
     };
     this.rafId = window.requestAnimationFrame(tick);
@@ -564,64 +423,60 @@ export class EdgePullHandle {
     }
   }
 
-  private static easeOutCubic(x: number): number {
-    const t = Math.max(0, Math.min(1, x));
-    return 1 - Math.pow(1 - t, 3);
-  }
+  private drawFrame(t: number): void {
+    const ctx = this.ctx;
+    const canvas = this.canvas;
+    if (!ctx || !canvas) return;
 
-  /** Vertical neon line-curtain used by the wall and every perimeter edge. */
-  private strokeLineCurtain(
-    ctx: CanvasRenderingContext2D,
-    xStart: number,
-    xEnd: number,
-    length: number,
-    t: number,
-    opts: { lines: number; alphaMul: number; seed: number },
-  ): void {
-    const { lines, alphaMul, seed } = opts;
-    const stripW = Math.max(1, xEnd - xStart);
-    const ampScale = stripW / 96;
-    const { accent: A, soft: S } = this.palette;
+    const W = canvas.width;
+    const H = canvas.height;
+    const { accent: A, deep: D, soft: S } = this.palette;
 
-    for (let li = 0; li < lines; li++) {
-      const u = lines === 1 ? 0.5 : li / (lines - 1);
-      const baseX = xStart + stripW * (0.06 + 0.88 * u);
-      const uAmp = 0.5 + 0.72 * Math.pow(u, 1.25);
-      const jitter = 0.78 + 0.44 * pseudoRandom01(seed + li * 5.3 + 9.1);
-      const alpha = (0.16 + 0.62 * Math.pow(u, 1.5)) * alphaMul * jitter;
-      if (alpha <= 0.01) continue;
-      const phase = li * 0.62 + seed * 2.4;
+    ctx.clearRect(0, 0, W, H);
 
-      // Per-line extents — some lines "break off" shorter/longer
-      const topInset = length * (0.03 + 0.15 * pseudoRandom01(seed + li * 1.618));
-      const botInset = length * (0.03 + 0.15 * pseudoRandom01(seed + 40 + li * 2.71));
-      const y0 = -8 + topInset;
-      const y1 = length + 8 - botInset;
+    // Faint ambient backdrop so the lines sit in some atmosphere
+    const bg = ctx.createLinearGradient(0, 0, W, 0);
+    bg.addColorStop(0, rgba(D, 0));
+    bg.addColorStop(0.52, rgba(D, 0.3));
+    bg.addColorStop(1, rgba(D, 0.52));
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Joy-Division-style vertical waveform lines — the "cyberpunk curtain"
+    const LINES = 14;
+    for (let li = 0; li < LINES; li++) {
+      const u = li / (LINES - 1); // 0 inner → 1 wall side
+      const baseX = W * (0.055 + 0.885 * u);
+      const amp = 0.5 + 0.72 * Math.pow(u, 1.25);
+      const alpha = 0.16 + 0.62 * Math.pow(u, 1.5);
+      const phase = li * 0.62; // ripple propagates line-to-line like a wavefront
 
       ctx.beginPath();
-      for (let y = y0; y <= y1; y += 5) {
+      for (let y = -10; y <= H + 10; y += 5) {
         const w1 = Math.sin(y * 0.021 + t * 1.12 + phase);
         const w2 = Math.sin(
-          y * 0.0093 - t * 0.6 + li * 1.3 + phase * 0.5 + 1.7 * Math.sin(y * 0.006 + t * 0.36),
+          y * 0.0093 - t * 0.6 + li * 1.3 + 1.7 * Math.sin(y * 0.006 + t * 0.36),
         );
-        const w3 = 0.38 * Math.sin(y * 0.044 + t * 1.66 - li * 0.85 + seed);
-        const x = baseX + (w1 * 7.2 + w2 * 12.5 + w3 * 3.1) * uAmp * ampScale;
-        if (y === y0) {
+        const w3 = 0.38 * Math.sin(y * 0.044 + t * 1.66 - li * 0.85);
+        const x = baseX + (w1 * 7.2 + w2 * 12.5 + w3 * 3.1) * amp;
+        if (y === -10) {
           ctx.moveTo(x, y);
         } else {
           ctx.lineTo(x, y);
         }
       }
 
-      const grad = ctx.createLinearGradient(0, y0, 0, y1);
+      // Vertical gradient stroke: fade top/bottom, hot in the middle
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
       grad.addColorStop(0, rgba(S, alpha * 0.22));
       grad.addColorStop(0.34, rgba(A, alpha));
       grad.addColorStop(0.66, rgba(A, alpha));
       grad.addColorStop(1, rgba(S, alpha * 0.22));
 
+      // Glow pass, then a thin hot core line
       ctx.shadowColor = rgba(A, 0.85);
       ctx.shadowBlur = 6.5;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.strokeStyle = grad;
       ctx.stroke();
 
@@ -630,69 +485,13 @@ export class EdgePullHandle {
       ctx.strokeStyle = rgba(mixWhite(A, 0.42), alpha * 0.95);
       ctx.stroke();
     }
-  }
-
-  private drawFrame(t: number): void {
-    const ctx = this.ctx;
-    const canvas = this.canvas;
-    if (!ctx || !canvas) return;
-
-    const W = canvas.width;
-    const H = canvas.height;
-    const { accent: A, deep: D } = this.palette;
-    const ease = EdgePullHandle.easeOutCubic((performance.now() - this.wallFadeStart) / 750);
-
-    ctx.clearRect(0, 0, W, H);
-
-    // Faint ambient backdrop so the lines sit in some atmosphere
-    const bg = ctx.createLinearGradient(0, 0, W, 0);
-    bg.addColorStop(0, rgba(D, 0));
-    bg.addColorStop(0.52, rgba(D, 0.3 * ease));
-    bg.addColorStop(1, rgba(D, 0.52 * ease));
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    this.strokeLineCurtain(ctx, 0, W, H, t, { lines: 14, alphaMul: ease, seed: 1.7 });
 
     // Hot rim right at the seam
     const rim = ctx.createLinearGradient(W - 7, 0, W, 0);
     rim.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    rim.addColorStop(1, rgba(A, 0.5 * ease));
+    rim.addColorStop(1, rgba(A, 0.5));
     ctx.fillStyle = rim;
     ctx.fillRect(W - 7, 0, 7, H);
-  }
-
-  private drawPerimeter(t: number): void {
-    const ctx = this.pctx;
-    const canvas = this.perimeter;
-    if (!ctx || !canvas) return;
-
-    const W = canvas.width;
-    const H = canvas.height;
-    const T = Math.max(26, Math.round(Math.min(W, H) * 0.17));
-    const ease = EdgePullHandle.easeOutCubic((performance.now() - this.cinemaFadeStart) / 800);
-
-    ctx.clearRect(0, 0, W, H);
-
-    // TOP edge (lines run along X)
-    ctx.save();
-    ctx.translate(W, 0);
-    ctx.rotate(Math.PI / 2);
-    this.strokeLineCurtain(ctx, 0, T, W, t, { lines: 9, alphaMul: 0.52 * ease, seed: 3.1 });
-    ctx.restore();
-
-    // BOTTOM edge (lines run along X)
-    ctx.save();
-    ctx.translate(0, H);
-    ctx.rotate(-Math.PI / 2);
-    this.strokeLineCurtain(ctx, 0, T, W, t, { lines: 9, alphaMul: 0.47 * ease, seed: 8.4 });
-    ctx.restore();
-
-    // LEFT edge (video hugs here)
-    this.strokeLineCurtain(ctx, 0, T, H, t, { lines: 8, alphaMul: 0.62 * ease, seed: 5.9 });
-
-    // RIGHT edge (ambient glow behind the docked panel)
-    this.strokeLineCurtain(ctx, W - T, W, H, t, { lines: 8, alphaMul: 0.34 * ease, seed: 11.3 });
   }
 
   private applyPaletteVars(): void {
@@ -740,55 +539,6 @@ export class EdgePullHandle {
     } finally {
       if (this.fetchingFor === videoId) this.fetchingFor = null;
     }
-  }
-
-  private ensureMounted(): void {
-    if (!this.playerEl) return;
-    if (this.host && this.playerEl.contains(this.host)) {
-      this.setWrapDisplay(this.isFullscreen());
-      return;
-    }
-
-    this.playerEl.querySelector(`#${HANDLE_HOST_ID}`)?.remove();
-    const host = document.createElement('div');
-    host.id = HANDLE_HOST_ID;
-    // Below the drawer host (z-index 66) so the perimeter glows behind the panel
-    host.style.cssText = 'position:absolute;inset:0;z-index:65;pointer-events:none;';
-
-    const shadow = host.attachShadow({ mode: 'open' });
-    shadow.innerHTML = `<style>${HANDLE_CSS}</style>${HANDLE_MARKUP}`;
-    this.playerEl.appendChild(host);
-
-    this.host = host;
-    this.wrap = shadow.querySelector<HTMLElement>('.wrap');
-    this.tab = shadow.querySelector<HTMLButtonElement>('.tab');
-    this.canvas = shadow.querySelector<HTMLCanvasElement>('.waves');
-    this.ctx = this.canvas?.getContext('2d') ?? null;
-    this.perimeter = shadow.querySelector<HTMLCanvasElement>('.perimeter');
-    this.pctx = this.perimeter?.getContext('2d') ?? null;
-
-    if (this.tab) {
-      this.tab.addEventListener('pointerenter', () => this.showWall());
-      this.tab.addEventListener('pointerleave', () => this.scheduleHideWall());
-      this.tab.addEventListener('focus', () => this.showWall());
-      this.tab.addEventListener('blur', () => this.scheduleHideWall(80));
-      this.tab.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const next = !this.cinema;
-        this.setCinema(next);
-        this.callbacks.toggleDrawer();
-        this.hideWallImmediate();
-        this.refreshOpenState();
-      });
-      for (const ev of ['mousedown', 'pointerdown', 'dblclick', 'wheel']) {
-        this.tab.addEventListener(ev, (e) => e.stopPropagation());
-      }
-    }
-
-    this.refreshOpenState();
-    this.resizeCanvases();
-    this.applyPaletteVars();
-    this.setWrapDisplay(this.isFullscreen());
   }
 }
 

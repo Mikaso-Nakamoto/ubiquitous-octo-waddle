@@ -137,9 +137,18 @@ export class SubtitleOverlay {
         }
         .cue-en {
           color: rgba(255, 255, 255, 0.68);
-          font-size: 0.78em;
-          line-height: 1.3;
+          font-size: 0.82em;
+          line-height: 1.28;
           letter-spacing: 0.01em;
+        }
+        /* Parallel mode stays compact so two languages never dominate the frame */
+        .cue[data-mode="both"] {
+          font-size: clamp(13px, 1.55cqw, 21px);
+          line-height: 1.28;
+          padding: 0.26em 0.62em;
+        }
+        .cue[data-mode="both"] .cue-ru {
+          margin-top: 2px;
         }
         /* EN is the primary line only in EN-only mode */
         .cue[data-mode="en"] .cue-en {
@@ -311,8 +320,9 @@ export class SubtitleOverlay {
     payload: { en?: string; ru?: string } | null,
     mode: SubtitleLang,
   ): void {
-    const en = payload?.en?.trim() ?? '';
-    const ru = payload?.ru?.trim() ?? '';
+    // Collapse ALL whitespace (ASR/HY-MT output often carries stray newlines)
+    const en = payload?.en?.replace(/\s+/g, ' ').trim() ?? '';
+    const ru = payload?.ru?.replace(/\s+/g, ' ').trim() ?? '';
     const key = `${mode}|${en}|${ru}`;
     if (this.currentText === key) return;
     this.currentText = key;

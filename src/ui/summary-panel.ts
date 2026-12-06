@@ -666,7 +666,6 @@ export class SummaryPanel {
   private mode: HostMode = 'sidebar';
   private expanded = true;
   private drawerOpen = false;
-  private userPoppedOut = false;
   private activeTab: PanelTab = 'summary';
   private searchQuery = '';
   private wordModels = new Map<number, CueWordModel>();
@@ -783,7 +782,7 @@ export class SummaryPanel {
       !this.isTheaterMode() &&
       this.hasVisibleSidebar();
 
-    if (inDefaultWithSidebar && !this.userPoppedOut) {
+    if (inDefaultWithSidebar) {
       if (this.mode !== 'sidebar' || !this.sidebarHost || !document.contains(this.sidebarHost)) {
         this.switchToMode('sidebar', this.expanded);
       } else if (this.sidebarHost.style.display === 'none') {
@@ -822,7 +821,6 @@ export class SummaryPanel {
     this.lastActiveChapterIdx = -1;
     this.lastActiveCueId = -1;
     this.drawerOpen = false;
-    this.userPoppedOut = false;
     this.expanded = true;
 
     if (videoId) {
@@ -846,7 +844,6 @@ export class SummaryPanel {
 
   closeDrawer(): void {
     this.drawerOpen = false;
-    this.userPoppedOut = false;
     this.activeShadow?.querySelector('.shell')?.classList.remove('open');
   }
 
@@ -1220,16 +1217,9 @@ export class SummaryPanel {
       }
     });
 
-    shadow.querySelector('#sp-btn-popout')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.userPoppedOut = true;
-      this.switchToMode('drawer', true);
-    });
-
     shadow.querySelector('#sp-btn-close')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.mode === 'drawer') {
-        this.userPoppedOut = false;
         this.closeDrawer();
         if (!document.fullscreenElement && !this.isTheaterMode() && this.hasVisibleSidebar()) {
           this.switchToMode('sidebar', this.expanded);
@@ -1536,8 +1526,7 @@ export class SummaryPanel {
               ${
                 isDrawer
                   ? ''
-                  : `<button type="button" id="sp-btn-popout" class="icon-btn" title="Открыть боковой панелью">⤢</button>
-              <button type="button" id="sp-btn-close" class="icon-btn" title="Свернуть" aria-label="Свернуть">⌃</button>`
+                  : `<button type="button" id="sp-btn-close" class="icon-btn" title="Свернуть" aria-label="Свернуть">⌃</button>`
               }
             </div>
           </div>

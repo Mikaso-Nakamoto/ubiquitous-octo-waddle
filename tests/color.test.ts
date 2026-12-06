@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeHexColor } from '../src/lib/color';
+import { hexToRgba, normalizeHexColor } from '../src/lib/color';
 
 describe('normalizeHexColor', () => {
   it('accepts #rrggbb and lowercases it', () => {
@@ -16,5 +16,17 @@ describe('normalizeHexColor', () => {
     expect(normalizeHexColor('', '#123456')).toBe('#123456');
     expect(normalizeHexColor(42, '#123456')).toBe('#123456');
     expect(normalizeHexColor(undefined, '#123456')).toBe('#123456');
+  });
+});
+
+describe('hexToRgba', () => {
+  it('converts #rrggbb to rgba with clamped alpha', () => {
+    expect(hexToRgba('#0d0d11', 0.88)).toBe('rgba(13, 13, 17, 0.88)');
+    expect(hexToRgba('#3ea6ff', 0.2)).toBe('rgba(62, 166, 255, 0.2)');
+    expect(hexToRgba('#ffffff', 2)).toBe('rgba(255, 255, 255, 1)');
+    expect(hexToRgba('#000000', -1)).toBe('rgba(0, 0, 0, 0)');
+  });
+  it('falls back gracefully on garbage', () => {
+    expect(hexToRgba('nope', 0.5)).toBe('rgba(0, 0, 0, 0.5)');
   });
 });

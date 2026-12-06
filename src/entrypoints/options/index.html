@@ -13,7 +13,7 @@
         <img src="/icon/96.png" alt="" class="hero-icon" />
         <div>
           <h1>Оформление</h1>
-          <p class="hero-sub">Подсветка текущего слова в транскрипте · Babel Fish</p>
+          <p class="hero-sub">Подсветка слова, окно панели, субтитры · Babel Fish</p>
         </div>
       </header>
 
@@ -58,29 +58,33 @@
           <section class="card">
             <h2>Цвета подсветки</h2>
             <p class="hint">Свой цвет для каждой строки. Видно в режимах «Оба языка», «EN» и «RU».</p>
+            <div id="hl-colors" class="color-list"></div>
+          </section>
 
-            <div class="color-row" id="row-en">
-              <label class="swatch">
-                <input type="color" id="en-color" value="#ffd54f" aria-label="Цвет английской подсветки" />
-                <span class="swatch-fill" id="en-fill"></span>
-              </label>
-              <div class="color-meta">
-                <span class="color-name">Английская строка</span>
-                <input type="text" id="en-hex" class="hex" value="#ffd54f" spellcheck="false" maxlength="7" aria-label="HEX цвета английской подсветки" />
+          <section class="card">
+            <h2>Окно панели</h2>
+            <p class="hint">Выдвижное окно «Конспект видео». На светлом видео поднимите непрозрачность фона.</p>
+
+            <div class="flat-row slider-row">
+              <div class="row-top">
+                <span class="row-label">Непрозрачность фона окна</span>
+                <span id="panel-opacity-value" class="row-meta">88%</span>
               </div>
-              <button type="button" class="ghost-btn" id="en-reset" title="Вернуть жёлтый по умолчанию">Сброс</button>
+              <input type="range" id="panel-opacity-range" min="20" max="100" step="1" value="88" />
             </div>
 
-            <div class="color-row" id="row-ru">
-              <label class="swatch">
-                <input type="color" id="ru-color" value="#ffd54f" aria-label="Цвет русской подсветки" />
-                <span class="swatch-fill" id="ru-fill"></span>
-              </label>
-              <div class="color-meta">
-                <span class="color-name">Русская строка</span>
-                <input type="text" id="ru-hex" class="hex" value="#ffd54f" spellcheck="false" maxlength="7" aria-label="HEX цвета русской подсветки" />
+            <div id="panel-colors" class="color-list"></div>
+          </section>
+
+          <section class="card">
+            <h2>Субтитры</h2>
+            <p class="hint">Нижняя подложка под текстом субтитров на видео.</p>
+            <div class="flat-row slider-row">
+              <div class="row-top">
+                <span class="row-label">Подложка субтитров</span>
+                <span id="subs-opacity-value" class="row-meta">75%</span>
               </div>
-              <button type="button" class="ghost-btn" id="ru-reset" title="Вернуть жёлтый по умолчанию">Сброс</button>
+              <input type="range" id="subs-opacity-range" min="0" max="100" step="5" value="75" />
             </div>
           </section>
 
@@ -103,6 +107,19 @@
             </div>
 
             <p class="preview-caption" id="preview-note">Подсветка бегает по словам в реальном времени — так это и будет выглядеть в панели «Транскрипт».</p>
+          </div>
+          <div class="card subtitle-preview">
+            <div class="preview-head">
+              <span class="preview-dot"></span>
+              Субтитры — предпросмотр
+            </div>
+            <div class="pv-stage">
+              <div class="pv-subtitle" id="pv-subtitle">
+                <div class="pv-sub-en">brainstorming, researching, decision-making</div>
+                <div class="pv-sub-ru">генерацией идей, поиском информации,<br />принятием решений</div>
+              </div>
+            </div>
+            <p class="preview-caption">Так выглядит нижняя подложка субтитров поверх кадра.</p>
           </div>
           <p class="footnote">Изменения сохраняются автоматически и применяются на открытых страницах YouTube.</p>
           <p class="saved-flash" id="saved-flash">Сохранено ✓</p>

@@ -1,3 +1,4 @@
+import { hexToRgba } from '../lib/color';
 import {
   formatSummaryMarkdown,
   formatTimestamp,
@@ -66,7 +67,7 @@ const PANEL_CSS = `
   flex-direction: column;
   width: 100%;
   border-radius: 12px;
-  background: #0f0f0f;
+  background: var(--pn-panel-bg, #0f0f0f);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #f1f1f1;
   font-size: 13px;
@@ -86,13 +87,7 @@ const PANEL_CSS = `
   max-width: calc(100% - 16px);
   border-radius: 18px 0 0 18px; /* left (inner) corners rounded; right edge stays flush — slide-out menu attached to the wall */
   border: none;
-  background: linear-gradient(
-    to right,
-    rgba(13, 13, 17, 0.3) 0%,
-    rgba(13, 13, 17, 0.55) 45%,
-    rgba(11, 11, 15, 0.78) 78%,
-    rgba(8, 8, 11, 0.9) 100% /* subtle extra darkening towards the wall */
-  );
+  background: var(--pn-panel-bg, rgba(13, 13, 17, 0.88));
   backdrop-filter: blur(30px) saturate(1.28);
   -webkit-backdrop-filter: blur(30px) saturate(1.28);
   box-shadow: -12px 0 42px rgba(0, 0, 0, 0.35);
@@ -514,8 +509,8 @@ const PANEL_CSS = `
   flex-shrink: 0;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(62, 166, 255, 0.16);
-  color: #3ea6ff;
+  background: var(--pn-ts-bg, rgba(62, 166, 255, 0.18));
+  color: var(--pn-ts-text, #3ea6ff);
   font-family: "Roboto", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   font-weight: 500;
@@ -622,14 +617,18 @@ const PANEL_CSS = `
 .tr-line {
   font-size: 13px;
   line-height: 1.42;
-  color: #f1f1f1;
+  color: var(--pn-ru, #f1f1f1);
   overflow-wrap: anywhere;
 }
 
 .tr-line.tr-en {
-  color: #a9a9a9;
+  color: var(--pn-en, #a9a9a9);
   font-size: 11.5px;
   line-height: 1.4;
+}
+
+.tr-line.tr-ru {
+  color: var(--pn-ru, #f1f1f1);
 }
 
 .tr-line.fallback {
@@ -692,6 +691,21 @@ export class SummaryPanel {
     for (const host of [this.sidebarHost, this.drawerHost]) {
       host?.style.setProperty('--wh-en', s.enHighlightColor);
       host?.style.setProperty('--wh-ru', s.ruHighlightColor);
+    }
+  }
+
+  /** Push the panel window colors (background, transcript text, timestamp pill) into the shadow tree */
+  private applyPanelColors(): void {
+    const s = this.callbacks.getSettings();
+    const panelBg = hexToRgba(s.panelBgColor, s.panelBgOpacity);
+    const tsBg = hexToRgba(s.tsPillBgColor, 0.2);
+    for (const host of [this.sidebarHost, this.drawerHost]) {
+      if (!host) continue;
+      host.style.setProperty('--pn-panel-bg', panelBg);
+      host.style.setProperty('--pn-ru', s.panelRuTextColor);
+      host.style.setProperty('--pn-en', s.panelEnTextColor);
+      host.style.setProperty('--pn-ts-text', s.tsTextColor);
+      host.style.setProperty('--pn-ts-bg', tsBg);
     }
   }
 
@@ -968,6 +982,7 @@ export class SummaryPanel {
   /** Called by the content script when settings change outside the panel (e.g. drag reset) */
   onExternalSettingsChanged(): void {
     this.applyHighlightColors();
+    this.applyPanelColors();
     if (this.activeTab === 'transcript' && this.isWorkspaceVisible()) {
       this.renderTranscriptControls();
       this.renderTranscriptList();
@@ -1273,6 +1288,7 @@ export class SummaryPanel {
     const s = this.activeShadow;
     if (!s) return;
     this.applyHighlightColors();
+    this.applyPanelColors();
 
     const shell = s.querySelector<HTMLElement>('.shell');
     const body = s.querySelector<HTMLElement>('#sp-body');

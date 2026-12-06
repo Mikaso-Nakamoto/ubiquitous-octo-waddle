@@ -54,6 +54,15 @@ function mergeSettings(raw: unknown): ExtensionSettings {
     wordHighlight: parseWordHighlight(obj.wordHighlight),
     enHighlightColor: normalizeHexColor(obj.enHighlightColor, DEFAULT_SETTINGS.enHighlightColor),
     ruHighlightColor: normalizeHexColor(obj.ruHighlightColor, DEFAULT_SETTINGS.ruHighlightColor),
+    panelBgColor: normalizeHexColor(obj.panelBgColor, DEFAULT_SETTINGS.panelBgColor),
+    panelBgOpacity:
+      typeof obj.panelBgOpacity === 'number' && Number.isFinite(obj.panelBgOpacity)
+        ? Math.min(1, Math.max(0, obj.panelBgOpacity))
+        : DEFAULT_SETTINGS.panelBgOpacity,
+    panelRuTextColor: normalizeHexColor(obj.panelRuTextColor, DEFAULT_SETTINGS.panelRuTextColor),
+    panelEnTextColor: normalizeHexColor(obj.panelEnTextColor, DEFAULT_SETTINGS.panelEnTextColor),
+    tsTextColor: normalizeHexColor(obj.tsTextColor, DEFAULT_SETTINGS.tsTextColor),
+    tsPillBgColor: normalizeHexColor(obj.tsPillBgColor, DEFAULT_SETTINGS.tsPillBgColor),
     provider:
       obj.provider === 'google' ||
       obj.provider === 'lmstudio' ||

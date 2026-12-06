@@ -1,5 +1,5 @@
 import { loadSettings, saveSettings } from '../../lib/storage';
-import { normalizeHexColor } from '../../lib/color';
+import { hexToRgba, normalizeHexColor } from '../../lib/color';
 import { computeWordTimings, currentWordIndex } from '../../lib/word-timing';
 import {
   DEFAULT_SETTINGS,
@@ -21,22 +21,117 @@ const HOLD_MS = 800;
 const modeRadios = Array.from(
   document.querySelectorAll<HTMLInputElement>('input[name="wh-mode"]'),
 );
-const enColor = $<HTMLInputElement>('en-color');
-const ruColor = $<HTMLInputElement>('ru-color');
-const enHex = $<HTMLInputElement>('en-hex');
-const ruHex = $<HTMLInputElement>('ru-hex');
-const enFill = $<HTMLSpanElement>('en-fill');
-const ruFill = $<HTMLSpanElement>('ru-fill');
-const enReset = $<HTMLButtonElement>('en-reset');
-const ruReset = $<HTMLButtonElement>('ru-reset');
-const resetAll = $<HTMLButtonElement>('reset-all');
 const previewCard = $<HTMLDivElement>('preview-card');
 const savedFlash = $<HTMLParagraphElement>('saved-flash');
 const previewNote = $<HTMLParagraphElement>('preview-note');
 const pvEn = $<HTMLDivElement>('pv-en');
 const pvRu = $<HTMLDivElement>('pv-ru');
+const pvSubtitle = $<HTMLDivElement>('pv-subtitle');
+const hlColors = $<HTMLDivElement>('hl-colors');
+const panelColors = $<HTMLDivElement>('panel-colors');
+const panelOpacityRange = $<HTMLInputElement>('panel-opacity-range');
+const panelOpacityValue = $<HTMLSpanElement>('panel-opacity-value');
+const subsOpacityRange = $<HTMLInputElement>('subs-opacity-range');
+const subsOpacityValue = $<HTMLSpanElement>('subs-opacity-value');
+const resetAll = $<HTMLButtonElement>('reset-all');
 
 let settings: ExtensionSettings;
+
+// ---------- Color rows (config-driven) ----------
+type ColorKey =
+  | 'enHighlightColor'
+  | 'ruHighlightColor'
+  | 'panelBgColor'
+  | 'panelRuTextColor'
+  | 'panelEnTextColor'
+  | 'tsTextColor'
+  | 'tsPillBgColor';
+
+interface ColorRowDef {
+  key: ColorKey;
+  label: string;
+  container: HTMLElement;
+}
+
+const colorRows: Array<{
+  key: ColorKey;
+  color: HTMLInputElement;
+  hex: HTMLInputElement;
+  fill: HTMLSpanElement;
+}> = [];
+
+function buildColorRow(def: ColorRowDef): void {
+  const row = document.createElement('div');
+  row.className = 'color-row';
+
+  const swatch = document.createElement('label');
+  swatch.className = 'swatch';
+  const color = document.createElement('input');
+  color.type = 'color';
+  color.value = DEFAULT_SETTINGS[def.key];
+  color.setAttribute('aria-label', def.label);
+  const fill = document.createElement('span');
+  fill.className = 'swatch-fill';
+  swatch.append(color, fill);
+
+  const meta = document.createElement('div');
+  meta.className = 'color-meta';
+  const name = document.createElement('span');
+  name.className = 'color-name';
+  name.textContent = def.label;
+  const hex = document.createElement('input');
+  hex.type = 'text';
+  hex.className = 'hex';
+  hex.maxLength = 7;
+  hex.spellcheck = false;
+  hex.value = DEFAULT_SETTINGS[def.key];
+  hex.setAttribute('aria-label', `HEX — ${def.label}`);
+  meta.append(name, hex);
+
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'ghost-btn';
+  reset.textContent = 'Сброс';
+  reset.title = `Вернуть ${DEFAULT_SETTINGS[def.key]}`;
+
+  row.append(swatch, meta, reset);
+  def.container.appendChild(row);
+
+  color.addEventListener('input', () => {
+    void setAndSave({ [def.key]: color.value });
+  });
+  hex.addEventListener('change', () => {
+    const probe = normalizeHexColor(hex.value, '__invalid__');
+    if (probe === '__invalid__') {
+      hex.classList.add('invalid');
+      window.setTimeout(() => {
+        hex.classList.remove('invalid');
+        hex.value = settings[def.key];
+      }, 900);
+      return;
+    }
+    hex.classList.remove('invalid');
+    if (probe !== settings[def.key]) {
+      void setAndSave({ [def.key]: probe });
+    } else {
+      syncForm();
+    }
+  });
+  reset.addEventListener('click', () => {
+    void setAndSave({ [def.key]: DEFAULT_SETTINGS[def.key] });
+  });
+
+  colorRows.push({ key: def.key, color, hex, fill });
+}
+
+buildColorRow({ key: 'enHighlightColor', label: 'Английская строка — подсветка', container: hlColors });
+buildColorRow({ key: 'ruHighlightColor', label: 'Русская строка — подсветка', container: hlColors });
+
+buildColorRow({ key: 'panelBgColor', label: 'Фон окна', container: panelColors });
+buildColorRow({ key: 'panelRuTextColor', label: 'Текст — русский', container: panelColors });
+buildColorRow({ key: 'panelEnTextColor', label: 'Текст — английский', container: panelColors });
+buildColorRow({ key: 'tsTextColor', label: 'Тайм-код — цифры', container: panelColors });
+buildColorRow({ key: 'tsPillBgColor', label: 'Тайм-код — фон', container: panelColors });
 
 // ---------- Preview construction ----------
 interface PreviewLine {
@@ -72,22 +167,34 @@ function applyPreviewHighlight(enIdx: number, ruIdx: number): void {
   apply(ruLine, 'ru', ruIdx);
 }
 
+/** Push every color/opacity into the preview surfaces */
 function applyPreviewChrome(): void {
   previewCard.style.setProperty('--wh-en', settings.enHighlightColor);
   previewCard.style.setProperty('--wh-ru', settings.ruHighlightColor);
-  enFill.style.background = settings.enHighlightColor;
-  ruFill.style.background = settings.ruHighlightColor;
+  previewCard.style.setProperty('--pn-panel-bg', hexToRgba(settings.panelBgColor, settings.panelBgOpacity));
+  previewCard.style.setProperty('--pn-ru', settings.panelRuTextColor);
+  previewCard.style.setProperty('--pn-en', settings.panelEnTextColor);
+  previewCard.style.setProperty('--pn-ts-text', settings.tsTextColor);
+  previewCard.style.setProperty('--pn-ts-bg', hexToRgba(settings.tsPillBgColor, 0.2));
+  pvSubtitle.style.backgroundColor = `rgba(8, 8, 8, ${settings.bgOpacity})`;
 }
 
 // ---------- Form sync ----------
 function syncForm(): void {
   for (const r of modeRadios) r.checked = r.value === settings.wordHighlight;
-  enColor.value = settings.enHighlightColor;
-  ruColor.value = settings.ruHighlightColor;
-  enHex.value = settings.enHighlightColor;
-  ruHex.value = settings.ruHighlightColor;
-  enHex.classList.remove('invalid');
-  ruHex.classList.remove('invalid');
+  for (const row of colorRows) {
+    const v = settings[row.key];
+    row.color.value = v;
+    row.hex.value = v;
+    row.hex.classList.remove('invalid');
+    row.fill.style.background = v;
+  }
+  const panelPct = Math.round(settings.panelBgOpacity * 100);
+  panelOpacityRange.value = String(panelPct);
+  panelOpacityValue.textContent = `${panelPct}%`;
+  const subsPct = Math.round(settings.bgOpacity * 100);
+  subsOpacityRange.value = String(subsPct);
+  subsOpacityValue.textContent = `${subsPct}%`;
   applyPreviewChrome();
 }
 
@@ -110,48 +217,32 @@ for (const r of modeRadios) {
   });
 }
 
-function bindColorPair(
-  colorInput: HTMLInputElement,
-  hexInput: HTMLInputElement,
-  line: 'en' | 'ru',
-): void {
-  const key = line === 'en' ? 'enHighlightColor' : 'ruHighlightColor';
-  colorInput.addEventListener('input', () => {
-    void setAndSave({ [key]: colorInput.value });
-  });
-  hexInput.addEventListener('change', () => {
-    const probe = normalizeHexColor(hexInput.value, '__invalid__');
-    if (probe === '__invalid__') {
-      hexInput.classList.add('invalid');
-      window.setTimeout(() => {
-        hexInput.classList.remove('invalid');
-        hexInput.value = settings[key];
-      }, 900);
-      return;
-    }
-    hexInput.classList.remove('invalid');
-    if (probe !== settings[key]) {
-      void setAndSave({ [key]: probe });
-    } else {
-      syncForm();
-    }
-  });
-}
+panelOpacityRange.addEventListener('input', () => {
+  const pct = Number(panelOpacityRange.value);
+  panelOpacityValue.textContent = `${pct}%`;
+  previewCard.style.setProperty('--pn-panel-bg', hexToRgba(settings.panelBgColor, pct / 100));
+  void setAndSave({ panelBgOpacity: pct / 100 });
+});
 
-bindColorPair(enColor, enHex, 'en');
-bindColorPair(ruColor, ruHex, 'ru');
+subsOpacityRange.addEventListener('input', () => {
+  const pct = Number(subsOpacityRange.value);
+  subsOpacityValue.textContent = `${pct}%`;
+  pvSubtitle.style.backgroundColor = `rgba(8, 8, 8, ${pct / 100})`;
+  void setAndSave({ bgOpacity: pct / 100 });
+});
 
-enReset.addEventListener('click', () =>
-  void setAndSave({ enHighlightColor: DEFAULT_SETTINGS.enHighlightColor }),
-);
-ruReset.addEventListener('click', () =>
-  void setAndSave({ ruHighlightColor: DEFAULT_SETTINGS.ruHighlightColor }),
-);
 resetAll.addEventListener('click', () =>
   void setAndSave({
     wordHighlight: DEFAULT_SETTINGS.wordHighlight,
     enHighlightColor: DEFAULT_SETTINGS.enHighlightColor,
     ruHighlightColor: DEFAULT_SETTINGS.ruHighlightColor,
+    panelBgColor: DEFAULT_SETTINGS.panelBgColor,
+    panelBgOpacity: DEFAULT_SETTINGS.panelBgOpacity,
+    panelRuTextColor: DEFAULT_SETTINGS.panelRuTextColor,
+    panelEnTextColor: DEFAULT_SETTINGS.panelEnTextColor,
+    tsTextColor: DEFAULT_SETTINGS.tsTextColor,
+    tsPillBgColor: DEFAULT_SETTINGS.tsPillBgColor,
+    bgOpacity: DEFAULT_SETTINGS.bgOpacity,
   }),
 );
 

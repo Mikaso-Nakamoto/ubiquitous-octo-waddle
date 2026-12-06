@@ -38,6 +38,18 @@ export interface ExtensionSettings {
   enHighlightColor: string;
   /** Highlight color for the Russian row (hex, e.g. #7dd3fc) */
   ruHighlightColor: string;
+  /** Panel window background color (hex). Used with panelBgOpacity. */
+  panelBgColor: string;
+  /** Panel window background opacity 0..1 — raise it on light videos for readability */
+  panelBgOpacity: number;
+  /** Russian transcript line color (hex) */
+  panelRuTextColor: string;
+  /** English transcript line color (hex) */
+  panelEnTextColor: string;
+  /** Timestamp pill text ("digits") color (hex) */
+  tsTextColor: string;
+  /** Timestamp pill background base color (hex; rendered translucent) */
+  tsPillBgColor: string;
   provider: ProviderId;
   lmstudio: LmStudioConfig;
   openai: OpenAiCompatConfig;
@@ -52,6 +64,12 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   wordHighlight: 'both',
   enHighlightColor: '#ffd54f',
   ruHighlightColor: '#ffd54f',
+  panelBgColor: '#0d0d11',
+  panelBgOpacity: 0.88,
+  panelRuTextColor: '#f1f1f1',
+  panelEnTextColor: '#a9a9a9',
+  tsTextColor: '#3ea6ff',
+  tsPillBgColor: '#3ea6ff',
   provider: 'google',
   lmstudio: {
     baseUrl: 'http://127.0.0.1:1234/v1',

@@ -131,6 +131,9 @@ export type RuntimeRequest =
       type: 'CLEAR_CACHE';
     }
   | {
+      type: 'OPEN_OPTIONS_PAGE';
+    }
+  | {
       type: 'GET_TAB_STATUS';
       tabId: number;
     }

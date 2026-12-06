@@ -10,6 +10,7 @@ export interface PlayerMenuCallbacks {
   openSummaryWorkspace: (tab: 'summary' | 'transcript') => void;
   testConnection: (settings: ExtensionSettings) => Promise<HealthCheckResponse>;
   clearCache: () => Promise<void>;
+  openOptionsPage: () => Promise<void>;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -641,6 +642,10 @@ export class PlayerSettingsMenu {
       this.callbacks.openSummaryWorkspace('transcript');
     });
 
+    this.q('#bf-row-appearance')?.addEventListener('click', () => {
+      void this.callbacks.openOptionsPage();
+      this.close();
+    });
     this.q('#bf-row-engine')?.addEventListener('click', () => this.setView('engine'));
 
     this.q('#bf-row-cache')?.addEventListener('click', async () => {
@@ -751,6 +756,22 @@ export class PlayerSettingsMenu {
               <span id="bf-opacity-val" class="pct">75%</span>
             </div>
           </div>
+
+          <button type="button" id="bf-row-appearance" class="row">
+            <span class="row-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 21a9 9 0 1 1 9-9c0 2-1.5 3.5-3.5 3.5H15a2.5 2.5 0 0 0-2 4c.8.9.4 1.5-1 1.5z"/>
+                <circle cx="7.6" cy="12.6" r="0.6" fill="currentColor"/>
+                <circle cx="10.2" cy="8.6" r="0.6" fill="currentColor"/>
+                <circle cx="14.6" cy="8.2" r="0.6" fill="currentColor"/>
+              </svg>
+            </span>
+            <span class="row-label">Оформление</span>
+            <span class="row-right">
+              <span class="row-value">Подсветка</span>
+              <span class="chevron">›</span>
+            </span>
+          </button>
 
           <button type="button" id="bf-row-summary" class="row">
             <span class="row-icon">

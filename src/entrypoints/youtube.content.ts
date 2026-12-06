@@ -205,6 +205,9 @@ class YouTubeSubtitleController {
         await sendRuntimeMessage({ type: 'CLEAR_CACHE' });
         this.summaryPanel.resetForNewVideo(this.currentVideoId);
       },
+      openOptionsPage: async () => {
+        await sendRuntimeMessage({ type: 'OPEN_OPTIONS_PAGE' });
+      },
       onOpenChange: (open) => {
         this.playerBtn.setMenuOpen(open);
       },

@@ -145,6 +145,12 @@ export default defineBackground({
           case 'CLEAR_CACHE':
             return clearAllCache().then(() => ({ ok: true }));
 
+          case 'OPEN_OPTIONS_PAGE':
+            return browser.runtime
+              .openOptionsPage()
+              .then(() => ({ ok: true }))
+              .catch(() => ({ ok: false }));
+
           case 'GET_TAB_STATUS':
             return browser.tabs
               .sendMessage(req.tabId, { type: 'CONTENT_GET_STATUS' })

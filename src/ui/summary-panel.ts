@@ -63,25 +63,68 @@ const PANEL_CSS = `
   -webkit-font-smoothing: antialiased;
 }
 
-/* Native YouTube frosted-glass Side Drawer (Fullscreen / Theater) */
+/* Native YouTube frosted-glass Side Drawer — restyled as a docked "wall console"
+   for the fullscreen cinema layout: borderless, full-height, neon left seam */
 .shell.drawer {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  bottom: 68px;
-  width: 372px;
-  max-width: calc(100% - 24px);
-  border-radius: 12px;
-  background: rgba(20, 20, 20, 0.64);
-  backdrop-filter: blur(32px) saturate(150%);
-  -webkit-backdrop-filter: blur(32px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 400px;
+  max-width: calc(100% - 20px);
+  border-radius: 0;
+  background: rgba(9, 10, 15, 0.78);
+  backdrop-filter: blur(26px) saturate(140%);
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+  border: none;
+  box-shadow: -18px 0 60px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
-  opacity: 0;
-  transform: translateX(14px);
+  opacity: 1;
+  transform: translateX(103%);
   visibility: hidden;
-  transition: opacity 150ms ease, transform 160ms ease, visibility 150ms;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), visibility 340ms;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+/* Neon seam where the panel meets the shrunken video */
+.shell.drawer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(
+    180deg,
+    transparent 5%,
+    rgba(150, 205, 255, 0.8) 30%,
+    rgba(222, 238, 255, 0.95) 50%,
+    rgba(150, 205, 255, 0.8) 70%,
+    transparent 95%
+  );
+  box-shadow: 0 0 16px 1px rgba(120, 185, 255, 0.38);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Subtle scanline texture — cyberpunk console */
+.shell.drawer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0 3px,
+    rgba(255, 255, 255, 0.022) 3px 4px
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.shell.drawer > * {
+  position: relative;
+  z-index: 2;
 }
 
 .shell.drawer.open {
@@ -108,7 +151,19 @@ const PANEL_CSS = `
 
 .shell.drawer .header {
   cursor: default;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 14px 14px 12px 18px;
+}
+
+.shell.drawer .brand-title {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #b9d6ff;
+}
+
+.shell.drawer .hdr-svg {
+  color: #b9d6ff;
 }
 
 .brand {
@@ -688,6 +743,7 @@ export class SummaryPanel {
     this.drawerOpen = false;
     this.userPoppedOut = false;
     this.activeShadow?.querySelector('.shell')?.classList.remove('open');
+    window.dispatchEvent(new CustomEvent('babel-fish:drawer-closed'));
   }
 
   /** Toggles the right-edge (fullscreen) drawer; used by the wall pull tab. */

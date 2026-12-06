@@ -1,4 +1,5 @@
 import { hexToRgba } from '../lib/color';
+import { createSearchMatcher } from '../lib/search';
 import {
   formatSummaryMarkdown,
   formatTimestamp,
@@ -1450,13 +1451,9 @@ export class SummaryPanel {
       return;
     }
 
-    const q = this.searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? cues.filter(
-          (c) =>
-            c.text.toLowerCase().includes(q) ||
-            (c.translatedText?.toLowerCase().includes(q) ?? false),
-        )
+    const matcher = createSearchMatcher(this.searchQuery);
+    const filtered = this.searchQuery.trim()
+      ? cues.filter((c) => matcher(c.text) || matcher(c.translatedText))
       : cues;
 
     if (filtered.length === 0) {

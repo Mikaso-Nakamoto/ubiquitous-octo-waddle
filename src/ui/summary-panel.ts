@@ -72,7 +72,7 @@ const PANEL_CSS = `
   bottom: 76px; /* keep the seek bar and the native control cluster reachable */
   width: 400px;
   max-width: calc(100% - 16px);
-  border-radius: 18px; /* all corners rounded — native slide-out sheet look */
+  border-radius: 18px 0 0 18px; /* left (inner) corners rounded; right edge stays flush — slide-out menu attached to the wall */
   border: none;
   background: linear-gradient(
     to right,

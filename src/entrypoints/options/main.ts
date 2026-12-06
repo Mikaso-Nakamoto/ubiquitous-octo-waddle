@@ -1,5 +1,5 @@
 import { loadSettings, saveSettings } from '../../lib/storage';
-import { hexToRgba, normalizeHexColor } from '../../lib/color';
+import { hexToRgba, parseCssColor } from '../../lib/color';
 import { computeWordTimings, currentWordIndex } from '../../lib/word-timing';
 import {
   DEFAULT_SETTINGS,
@@ -82,10 +82,16 @@ function buildColorRow(def: ColorRowDef): void {
   const hex = document.createElement('input');
   hex.type = 'text';
   hex.className = 'hex';
-  hex.maxLength = 7;
+  hex.maxLength = 64;
   hex.spellcheck = false;
   hex.value = DEFAULT_SETTINGS[def.key];
-  hex.setAttribute('aria-label', `HEX — ${def.label}`);
+  hex.placeholder = '#ffd54f · tomato · rgb(255 213 79)';
+  hex.title =
+    'Любой CSS-цвет: #fff, #ffd54f, RRGGBB, rgb(255 213 79), rgba(…), hsl(45 89% 63%), tomato, lightsteelblue…';
+  hex.setAttribute('aria-label', `Цвет — ${def.label}`);
+  // Click = select all, so Ctrl+V replaces the value instantly
+  hex.addEventListener('focus', () => hex.select());
+  hex.addEventListener('click', () => hex.select());
   meta.append(name, hex);
 
   const reset = document.createElement('button');
@@ -101,8 +107,9 @@ function buildColorRow(def: ColorRowDef): void {
     void setAndSave({ [def.key]: color.value });
   });
   hex.addEventListener('change', () => {
-    const probe = normalizeHexColor(hex.value, '__invalid__');
-    if (probe === '__invalid__') {
+    const probe = parseCssColor(hex.value);
+    if (!probe) {
+      // Not a color: flash red, then restore the current value
       hex.classList.add('invalid');
       window.setTimeout(() => {
         hex.classList.remove('invalid');
@@ -111,6 +118,7 @@ function buildColorRow(def: ColorRowDef): void {
       return;
     }
     hex.classList.remove('invalid');
+    hex.value = probe;
     if (probe !== settings[def.key]) {
       void setAndSave({ [def.key]: probe });
     } else {

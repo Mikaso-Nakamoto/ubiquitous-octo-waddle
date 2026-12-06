@@ -134,3 +134,14 @@ describe('applyWindowTranslations', () => {
     expect(cues[1].translatedText).toBeUndefined();
   });
 });
+
+describe('splitTranslatedWindow word guarantee', () => {
+  it('never leaves a cue blank when words >= cues', () => {
+    const ru = 'один два три четыре пять шесть';
+    const parts = splitTranslatedWindow(ru, [100, 1, 1]);
+    expect(parts.join(' ')).toBe(ru);
+    for (const part of parts) {
+      expect(part.length).toBeGreaterThan(0);
+    }
+  });
+});

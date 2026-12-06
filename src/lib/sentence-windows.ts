@@ -133,15 +133,22 @@ export function splitTranslatedWindow(
     return [...Array.from({ length: n - 1 }, () => ''), words.join(' ')];
   }
 
+  // Proportional boundaries; when there are at least as many words as cues, clamp every
+  // boundary so each cue keeps at least one word (order preserved, nothing reordered).
+  const forceAtLeastOne = words.length >= n;
   const result: string[] = [];
   let prevIdx = 0;
   let acc = 0;
   for (let i = 0; i < n - 1; i++) {
     acc += Math.max(0, enCharLengths[i]);
-    const target = Math.round((acc / totalEn) * words.length);
-    const idx = Math.max(prevIdx, Math.min(words.length, target));
-    result.push(words.slice(prevIdx, idx).join(' '));
-    prevIdx = idx;
+    const raw = Math.round((acc / totalEn) * words.length);
+    let boundary = Math.max(prevIdx, Math.min(words.length, raw));
+    if (forceAtLeastOne) {
+      const upper = words.length - (n - 1 - i); // leave >=1 word for each remaining cue
+      boundary = Math.max(prevIdx + 1, Math.min(boundary, upper));
+    }
+    result.push(words.slice(prevIdx, boundary).join(' '));
+    prevIdx = boundary;
   }
   result.push(words.slice(prevIdx).join(' '));
   return result;

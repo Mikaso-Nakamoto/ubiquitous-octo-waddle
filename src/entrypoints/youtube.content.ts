@@ -761,6 +761,28 @@ class YouTubeSubtitleController {
     return this.settings.provider === 'lmstudio' ? 1 : 2;
   }
 
+  /**
+   * Last-resort degradation: fill cues of a chunk that never got a Russian translation
+   * with the English source text, so subtitles never disappear entirely.
+   * Not written to cache — the next session will try the provider again.
+   */
+  private applyEnglishFallbackForChunk(chunkIndex: number): boolean {
+    const chunk = this.chunks[chunkIndex];
+    if (!chunk) return false;
+    let changed = false;
+    for (const cue of chunk.cues) {
+      if (!cue.translatedText?.trim()) {
+        cue.translatedText = cue.text;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.translatedChunks.add(chunkIndex);
+      console.warn(`[babel-fish] Chunk ${chunkIndex} fell back to English after 3 failed attempts`);
+    }
+    return changed;
+  }
+
   private scheduleLookahead(): void {
     if (!this.settings.enabled || !this.currentVideoId || this.chunks.length === 0) return;
     if (this.usedYoutubeFallback) return;
@@ -779,11 +801,21 @@ class YouTubeSubtitleController {
     });
 
     const maxConc = this.getMaxConcurrency();
+    let appliedEnglishFallback = false;
     for (const chunkIdx of plan) {
       if (this.inFlightChunks.size >= maxConc) break;
       const fails = this.failedChunks.get(chunkIdx) ?? 0;
-      if (fails >= 3) continue;
+      if (fails >= 3) {
+        // Model keeps failing on this chunk — never leave sentences blank:
+        // show the English source as a last resort and stop retrying.
+        appliedEnglishFallback = this.applyEnglishFallbackForChunk(chunkIdx) || appliedEnglishFallback;
+        continue;
+      }
       void this.translateChunk(chunkIdx);
+    }
+    if (appliedEnglishFallback) {
+      this.renderCurrentSubtitle();
+      this.summaryPanel.onTranscriptUpdated();
     }
 
     const currentChunkIdx = findChunkIndexForTime(this.chunks, currentTimeMs);

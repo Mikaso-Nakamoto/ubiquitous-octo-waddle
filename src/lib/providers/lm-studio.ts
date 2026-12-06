@@ -240,20 +240,35 @@ export class LmStudioProvider implements TranslationProvider {
         contextBits.length > 0 ? `, a segment from ${contextBits.join(' on ')},` : '';
 
       const translations: Record<number, string> = {};
+      const failures: Error[] = [];
       for (const item of input.items) {
         if (signal.aborted) {
           throw new DOMException('Aborted', 'AbortError');
         }
-        const raw = await this.runChat(
-          model,
-          null,
-          `Translate the following segment${contextPrefix} into Russian, without additional explanation. Keep proper nouns and brand names in their original spelling.\n\n${item.text}`,
-          null,
-          signal,
-          45000,
-          0.05,
-        );
-        translations[item.id] = cleanSingleLineTranslation(item.text, raw);
+        try {
+          const raw = await this.runChat(
+            model,
+            null,
+            `Translate the following segment${contextPrefix} into Russian, without additional explanation. Keep proper nouns and brand names in their original spelling.\n\n${item.text}`,
+            null,
+            signal,
+            45000,
+            0.05,
+          );
+          translations[item.id] = cleanSingleLineTranslation(item.text, raw);
+        } catch (err) {
+          if (signal.aborted) throw err;
+          // A single stubborn/failed sentence must not sink the whole batch:
+          // skip it, let the other windows translate. Missing ids are retried
+          // later by the content script, and English text is shown as a last resort.
+          failures.push(err instanceof Error ? err : new Error(String(err)));
+          console.warn('[babel-fish] HY-MT segment failed:', err);
+        }
+      }
+      // Total failure (LM Studio down / model unloaded) — surface it loudly
+      // instead of silently emitting an all-English result.
+      if (Object.keys(translations).length === 0 && failures.length > 0) {
+        throw failures[0];
       }
       return { translations, resolvedModel: model };
     }

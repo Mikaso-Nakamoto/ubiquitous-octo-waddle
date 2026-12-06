@@ -69,7 +69,7 @@ const PANEL_CSS = `
   position: absolute;
   top: 0;
   right: 0;
-  bottom: 0;
+  bottom: 76px; /* keep the seek bar and the native control cluster reachable */
   width: 400px;
   max-width: calc(100% - 16px);
   border-radius: 0;
@@ -197,12 +197,6 @@ const PANEL_CSS = `
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-
-.slide-svg {
-  width: 15px;
-  height: 15px;
-  display: block;
 }
 
 /* YouTube native pill button */
@@ -1365,15 +1359,9 @@ export class SummaryPanel {
               ${
                 isDrawer
                   ? ''
-                  : `<button type="button" id="sp-btn-popout" class="icon-btn" title="Открыть боковой панелью">⤢</button>`
+                  : `<button type="button" id="sp-btn-popout" class="icon-btn" title="Открыть боковой панелью">⤢</button>
+              <button type="button" id="sp-btn-close" class="icon-btn" title="Свернуть" aria-label="Свернуть">⌃</button>`
               }
-              <button type="button" id="sp-btn-close" class="icon-btn" title="${isDrawer ? 'Скрыть панель' : 'Свернуть'}" aria-label="${isDrawer ? 'Скрыть панель' : 'Свернуть'}">
-                ${
-                  isDrawer
-                    ? `<svg class="slide-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 7l5 5-5 5"/><path d="M15.5 5.5v13"/></svg>`
-                    : '⌃'
-                }
-              </button>
             </div>
           </div>
         </div>

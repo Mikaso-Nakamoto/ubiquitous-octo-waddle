@@ -162,11 +162,22 @@ const HANDLE_CSS = `
     0 0 0 2px var(--bf-glow);
 }
 
-/* Drawer is already open — hide the pull tab entirely (the drawer has its own close button) */
+/* Panel is open — the same handle becomes the "slide away" affordance */
+.icon-slide {
+  display: none;
+}
+
+.wrap[data-open="true"] .icon-grip {
+  display: none;
+}
+
+.wrap[data-open="true"] .icon-slide {
+  display: block;
+}
+
 .wrap[data-open="true"] .tab {
-  opacity: 0;
-  transform: translateX(12px);
-  pointer-events: none;
+  background: linear-gradient(168deg, rgba(30, 32, 46, 0.92), rgba(12, 13, 20, 0.88));
+  border-color: var(--bf-glow);
 }
 
 .tab-icon {
@@ -191,11 +202,15 @@ const HANDLE_MARKUP = `
       <canvas class="waves" width="96" height="288"></canvas>
       <div class="veil"></div>
     </div>
-    <button type="button" class="tab" aria-label="Конспект и транскрипт" aria-expanded="false" title="Конспект и транскрипт">
-      <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" aria-hidden="true">
+    <button type="button" class="tab" aria-label="Открыть панель" aria-expanded="false" title="Открыть панель">
+      <svg class="tab-icon icon-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" aria-hidden="true">
         <path d="M7.5 9.2v5.6"/>
         <path d="M12 5.2v13.6"/>
         <path d="M16.5 9.2v5.6"/>
+      </svg>
+      <svg class="tab-icon icon-slide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8.5 7l5 5-5 5"/>
+        <path d="M15.5 5.5v13"/>
       </svg>
     </button>
   </div>
@@ -291,6 +306,8 @@ export class EdgePullHandle {
     const open = this.callbacks.isDrawerOpen();
     this.wrap?.setAttribute('data-open', open ? 'true' : 'false');
     this.tab?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    this.tab?.setAttribute('title', open ? 'Скрыть панель' : 'Открыть панель');
+    this.tab?.setAttribute('aria-label', open ? 'Скрыть панель' : 'Открыть панель');
   }
 
   private ensureMounted(): void {

@@ -184,7 +184,16 @@ export default defineBackground({
             return handleOpenRouterListModels();
 
           case 'OPENROUTER_CHAT':
-            return handleOpenRouterChat(req);
+            return handleOpenRouterChat(req, senderTabId, activeRequests);
+
+          case 'ABORT_CHAT_REQUEST': {
+            const entry = activeRequests.get(`chat:${req.requestKey}`);
+            if (entry) {
+              entry.controller.abort();
+              activeRequests.delete(`chat:${req.requestKey}`);
+            }
+            return Promise.resolve({ ok: true });
+          }
 
           default:
             return undefined;
@@ -434,6 +443,18 @@ async function handleHealthCheck(
 
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
+function extractErrorDetail(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string; code?: number | string } };
+    if (parsed?.error?.message) {
+      return parsed.error.message.slice(0, 300);
+    }
+  } catch {
+    // fall through to raw text
+  }
+  return body.trim().slice(0, 300);
+}
+
 function fmtMs(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
@@ -530,6 +551,8 @@ function buildChatSystemPrompt(req: Extract<RuntimeRequest, { type: 'OPENROUTER_
 /** Non-streaming chat completion through OpenRouter for the video-chat feature */
 async function handleOpenRouterChat(
   req: Extract<RuntimeRequest, { type: 'OPENROUTER_CHAT' }>,
+  tabId: number,
+  activeRequests: Map<string, ActiveRequestEntry>,
 ): Promise<OpenRouterChatResponse> {
   const apiKey = req.settings.openrouter?.apiKey?.trim() ?? '';
   if (!apiKey) {
@@ -556,7 +579,17 @@ async function handleOpenRouterChat(
   ];
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 75_000);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 75_000);
+  // Registered so the panel's "cancel" button (ABORT_CHAT_REQUEST) and tab close can stop it
+  activeRequests.set(`chat:${req.requestKey}`, {
+    controller,
+    tabId,
+    videoId: 'chat',
+  });
   try {
     const res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
       method: 'POST',
@@ -576,10 +609,14 @@ async function handleOpenRouterChat(
     });
 
     if (res.status === 429) {
+      const detail = extractErrorDetail(await res.text().catch(() => ''));
       return {
         ok: false,
         rateLimited: true,
-        error: 'Лимит бесплатных запросов OpenRouter (HTTP 429). Подождите минуту и попробуйте снова.',
+        error:
+          `Лимит OpenRouter (HTTP 429)${detail ? ` — ${detail}` : ''}. ` +
+          'Чаще всего это суточный лимит бесплатных моделей (у :free он ограничен, и он общий для всех бесплатных моделей аккаунта) либо временный перегруз модели у провайдера. ' +
+          'Что сделать: выбрать другую бесплатную модель в списке (кнопка модели слева от поля ввода), либо повторить позже; лимиты снимаются после полуночи UTC.',
       };
     }
     if (res.status === 401 || res.status === 403) {
@@ -596,14 +633,10 @@ async function handleOpenRouterChat(
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      let detail = text.slice(0, 300);
-      try {
-        const parsed = JSON.parse(text) as { error?: { message?: string } };
-        if (parsed?.error?.message) detail = parsed.error.message.slice(0, 300);
-      } catch {
-        // keep raw detail
-      }
-      return { ok: false, error: `OpenRouter вернул HTTP ${res.status}: ${detail}` };
+      return {
+        ok: false,
+        error: `OpenRouter вернул HTTP ${res.status}: ${extractErrorDetail(text)}`,
+      };
     }
 
     const json = (await res.json()) as {
@@ -627,7 +660,9 @@ async function handleOpenRouterChat(
     return { ok: true, answer, model: json?.model || model };
   } catch (err) {
     if (controller.signal.aborted) {
-      return { ok: false, error: 'Модель не ответила за 75 секунд (таймаут). Попробуйте снова.' };
+      return timedOut
+        ? { ok: false, error: 'Модель не ответила за 75 секунд (таймаут). Попробуйте снова.' }
+        : { ok: false, aborted: true, error: 'Запрос отменён.' };
     }
     return {
       ok: false,
@@ -635,6 +670,7 @@ async function handleOpenRouterChat(
     };
   } finally {
     clearTimeout(timer);
+    activeRequests.delete(`chat:${req.requestKey}`);
   }
 }
 

@@ -179,9 +179,14 @@ export type RuntimeRequest =
       videoTitle: string;
       channelName: string;
       question: string;
+      requestKey: string;
       history: Array<{ role: 'user' | 'assistant'; content: string }>;
       context: ChatContextPayload;
       settings: ExtensionSettings;
+    }
+  | {
+      type: 'ABORT_CHAT_REQUEST';
+      requestKey: string;
     };
 
 export type GenerateSummaryResponse =
@@ -232,4 +237,4 @@ export type OpenRouterModelsResponse =
 
 export type OpenRouterChatResponse =
   | { ok: true; answer: string; model: string }
-  | { ok: false; error: string; rateLimited?: boolean };
+  | { ok: false; error: string; rateLimited?: boolean; aborted?: boolean };

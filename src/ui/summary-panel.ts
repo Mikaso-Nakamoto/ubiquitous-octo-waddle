@@ -368,7 +368,72 @@ const PANEL_CSS = `
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  position: relative;
 }
+
+/* Floating "Очистить чат" button */
+.chat-clear-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(13, 13, 17, 0.78);
+  color: #9a9a9a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+  opacity: 0.85;
+}
+.chat-clear-btn:hover { color: #ffb4a6; border-color: rgba(255, 120, 100, 0.45); background: rgba(45, 16, 12, 0.85); }
+.chat-clear-btn:disabled { opacity: 0.35; cursor: default; }
+.chat-clear-btn.confirming {
+  color: #ffe1dc;
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(80, 24, 18, 0.9);
+  opacity: 1;
+}
+
+/* Copy button on each bubble */
+.chat-msg { position: relative; padding-right: 30px; }
+.msg-copy {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 23px;
+  height: 23px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.chat-msg:hover .msg-copy,
+.msg-copy:focus-visible { opacity: 0.65; }
+.msg-copy:hover { opacity: 1; background: rgba(255, 255, 255, 0.13); }
+.msg-copy.copied { opacity: 1; color: #4ade80; background: rgba(74, 222, 128, 0.1); }
+
+/* Send button morphs into a stop button while a request is in flight */
+.send-btn .icon-stop { display: none; }
+.send-btn.is-busy { background: #f87171; color: #2d0b0b; }
+.send-btn.is-busy:hover { background: #fca5a5; }
+.send-btn.is-busy .icon-stop { display: block; }
+.send-btn.is-busy .icon-send { display: none; }
+
 
 .chat-scroll {
   flex: 1;
@@ -1300,8 +1365,10 @@ export class SummaryPanel {
     this.lastActiveCueId = -1;
     this.drawerOpen = false;
     this.expanded = true;
+    this.abortActiveChat(false);
     this.resetChatState();
     this.chatVideoId = videoId;
+    this.restoreChat();
 
     if (videoId) {
       void this.probeCachedSummary(videoId);
@@ -1479,6 +1546,11 @@ export class SummaryPanel {
   private chatVideoId: string | null = null;
   private modelListBusy = false;
   private modelListError: string | null = null;
+  /** requestKey of the in-flight chat request (for cancel) */
+  private activeChatKey: string | null = null;
+  /** id of the pending bubble that belongs to the in-flight request */
+  private chatPendingId: number | null = null;
+  private chatClearConfirmTimer: number | null = null;
 
   private chatConfig() {
     return this.callbacks.getSettings().openrouter;
@@ -1662,15 +1734,37 @@ export class SummaryPanel {
     }
   }
 
+  /** One source of truth for the send/stop button state in a given root */
+  private syncSendButton(root: ShadowRoot | null): void {
+    if (!root) return;
+    const input = root.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+    const send = root.querySelector<HTMLButtonElement>('#sp-chat-send');
+    if (!input || !send) return;
+    send.classList.toggle('is-busy', this.chatBusy);
+    send.disabled = !this.chatBusy && input.value.trim().length === 0;
+    const title = this.chatBusy ? 'Остановить запрос' : 'Отправить (Enter)';
+    send.title = title;
+    send.setAttribute('aria-label', this.chatBusy ? 'Остановить запрос' : 'Отправить');
+  }
+
+  /** Enable/disable the floating "Очистить чат" button depending on content */
+  private syncClearButton(root: ShadowRoot | null): void {
+    if (!root) return;
+    const btn = root.querySelector<HTMLButtonElement>('#sp-chat-clear');
+    if (!btn) return;
+    if (btn.classList.contains('confirming')) return; // let the confirm state finish
+    btn.disabled = this.chatMessages.length === 0 && !this.chatBusy;
+  }
+
   private onChatInput(): void {
     const s = this.activeShadow;
-    const input = s?.querySelector<HTMLTextAreaElement>('#sp-chat-input');
-    const send = s?.querySelector<HTMLButtonElement>('#sp-chat-send');
-    if (!input || !send) return;
+    if (!s) return;
+    const input = s.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+    if (!input) return;
     // Auto-grow up to ~132px
     input.style.height = 'auto';
     input.style.height = `${Math.min(132, Math.max(40, input.scrollHeight))}px`;
-    send.disabled = this.chatBusy || input.value.trim().length === 0;
+    this.syncSendButton(s);
   }
 
   /** HH:MM timestamp rendered under every bubble */
@@ -1681,6 +1775,7 @@ export class SummaryPanel {
   private buildChatBubble(msg: ChatViewMessage): HTMLElement {
     const bubble = document.createElement('div');
     bubble.className = `chat-msg ${msg.role}${msg.pending ? ' pending' : ''}`;
+    bubble.dataset.msgId = String(msg.id);
     if (msg.meta) {
       const meta = document.createElement('span');
       meta.className = 'msg-meta';
@@ -1695,6 +1790,15 @@ export class SummaryPanel {
     time.className = 'msg-time';
     time.textContent = this.formatMsgTime(msg.time);
     bubble.appendChild(time);
+
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'msg-copy';
+    copy.title = 'Копировать сообщение';
+    copy.setAttribute('aria-label', 'Копировать сообщение');
+    copy.innerHTML =
+      '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+    bubble.appendChild(copy);
     return bubble;
   }
 
@@ -1710,11 +1814,8 @@ export class SummaryPanel {
     root
       .querySelector<HTMLElement>('#sp-chat-empty')
       ?.classList.toggle('hidden', this.chatMessages.length > 0);
-    const input = root.querySelector<HTMLTextAreaElement>('#sp-chat-input');
-    const send = root.querySelector<HTMLButtonElement>('#sp-chat-send');
-    if (send && input) {
-      send.disabled = this.chatBusy || input.value.trim().length === 0;
-    }
+    this.syncSendButton(root);
+    this.syncClearButton(root);
     const scroll = root.querySelector<HTMLElement>('#sp-chat-scroll');
     if (scroll) scroll.scrollTop = scroll.scrollHeight;
   }
@@ -1743,6 +1844,7 @@ export class SummaryPanel {
     if (this.chatMessages.length > 100) {
       this.chatMessages.splice(0, this.chatMessages.length - 100);
     }
+    this.persistChat();
     this.paintChat();
     return this.chatSeq;
   }
@@ -1752,6 +1854,7 @@ export class SummaryPanel {
     const msg = this.chatMessages.find((m) => m.id === id);
     if (!msg) return;
     Object.assign(msg, patch);
+    this.persistChat();
     this.paintChat();
   }
 
@@ -1760,6 +1863,114 @@ export class SummaryPanel {
     this.chatHistory = [];
     this.chatMessages = [];
     this.chatBusy = false;
+    this.activeChatKey = null;
+    this.chatPendingId = null;
+  }
+
+  private chatStorageKey(videoId: string | null): string {
+    return `babel-fish-chat:${videoId ?? 'none'}`;
+  }
+
+  /** Persist the conversation for this video so fullscreen remounts/reloads don't wipe it */
+  private persistChat(): void {
+    if (!this.chatVideoId) return;
+    try {
+      const payload = {
+        history: this.chatHistory.slice(-20),
+        messages: this.chatMessages
+          .filter((m) => !m.pending)
+          .slice(-50)
+          .map((m) => ({ ...m, text: m.text.slice(0, 4000) })),
+      };
+      sessionStorage.setItem(this.chatStorageKey(this.chatVideoId), JSON.stringify(payload));
+    } catch {
+      // sessionStorage unavailable (quota / private mode) — non-fatal
+    }
+  }
+
+  /** Restore a previously persisted conversation for the current video */
+  private restoreChat(): void {
+    if (!this.chatVideoId) return;
+    try {
+      const raw = sessionStorage.getItem(this.chatStorageKey(this.chatVideoId));
+      if (!raw) return;
+      const data = JSON.parse(raw) as {
+        history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+        messages?: ChatViewMessage[];
+      };
+      if (Array.isArray(data?.messages)) {
+        this.chatMessages = data.messages
+          .filter(
+            (m) =>
+              m &&
+              typeof m.id === 'number' &&
+              typeof m.text === 'string' &&
+              (m.role === 'user' || m.role === 'ai' || m.role === 'note'),
+          )
+          .map((m) => ({ ...m, pending: false }));
+        this.chatSeq = this.chatMessages.reduce((max, m) => Math.max(max, m.id), 0);
+      }
+      if (Array.isArray(data?.history)) {
+        this.chatHistory = data.history.filter(
+          (h) =>
+            h &&
+            (h.role === 'user' || h.role === 'assistant') &&
+            typeof h.content === 'string',
+        );
+      }
+    } catch {
+      // corrupted payload — start fresh
+    }
+  }
+
+  private removePersistedChat(): void {
+    if (!this.chatVideoId) return;
+    try {
+      sessionStorage.removeItem(this.chatStorageKey(this.chatVideoId));
+    } catch {
+      // non-fatal
+    }
+  }
+
+  /** Abort the in-flight chat request (if any); optionally mark the bubble as cancelled */
+  private abortActiveChat(markCancelled: boolean): void {
+    const key = this.activeChatKey;
+    const pendingId = this.chatPendingId;
+    this.chatBusy = false;
+    this.activeChatKey = null;
+    this.chatPendingId = null;
+    if (markCancelled && pendingId !== null) {
+      this.updateChatMessage(pendingId, {
+        text: 'Запрос отменён.',
+        role: 'note',
+        pending: false,
+      });
+    } else {
+      this.persistChat();
+      this.paintChat();
+    }
+    if (key) {
+      void browser.runtime
+        .sendMessage({ type: 'ABORT_CHAT_REQUEST', requestKey: key })
+        .catch(() => undefined);
+    }
+  }
+
+  /** User pressed the stop button while a request was in flight */
+  private cancelChatRequest(): void {
+    if (!this.chatBusy) return;
+    this.abortActiveChat(true);
+  }
+
+  /** Two-step confirm, then wipe the conversation for this video (both roots + storage) */
+  private clearChat(): void {
+    if (this.chatBusy) {
+      this.abortActiveChat(false);
+    }
+    this.chatMessages = [];
+    this.chatHistory = [];
+    this.removePersistedChat();
+    this.paintChat();
   }
 
   /** Summary + top-5 transcript cues by word overlap with the question */
@@ -1821,8 +2032,10 @@ export class SummaryPanel {
 
     const status = this.callbacks.getStatus();
     if (status.videoId !== this.chatVideoId) {
+      this.abortActiveChat(false);
       this.chatVideoId = status.videoId;
       this.resetChatState();
+      this.restoreChat();
       this.paintChat();
     }
     // Re-resolve input after a possible reset
@@ -1846,6 +2059,9 @@ export class SummaryPanel {
     this.chatBusy = true;
     this.paintChat();
     const pendingId = this.pushChatMessage('ai', 'Думаю…', meta, true);
+    const requestKey = `chat:${this.chatVideoId ?? 'video'}:${pendingId}`;
+    this.activeChatKey = requestKey;
+    this.chatPendingId = pendingId;
 
     const context = this.buildChatContext(text);
     let res: OpenRouterChatResponse | undefined;
@@ -1855,6 +2071,7 @@ export class SummaryPanel {
         videoTitle: status.videoTitle || '',
         channelName: status.channelName || '',
         question: text,
+        requestKey,
         history: this.chatHistory.slice(-8),
         context,
         settings: this.callbacks.getSettings(),
@@ -1866,15 +2083,22 @@ export class SummaryPanel {
       };
     }
 
+    // Cancelled (or superseded by a newer request): the bubble already says «Запрос отменён»
+    if (this.chatPendingId !== pendingId) {
+      return;
+    }
     this.chatBusy = false;
+    this.activeChatKey = null;
+    this.chatPendingId = null;
 
     if (res?.ok) {
       this.updateChatMessage(pendingId, { text: res.answer, pending: false });
       this.chatHistory.push({ role: 'user', content: text });
       this.chatHistory.push({ role: 'assistant', content: res.answer });
+      this.persistChat();
     } else {
       this.updateChatMessage(pendingId, {
-        text: `Ошибка: ${res?.error ?? 'неизвестная ошибка'}`,
+        text: res?.aborted ? 'Запрос отменён.' : `Ошибка: ${res?.error ?? 'неизвестная ошибка'}`,
         role: 'note',
         pending: false,
       });
@@ -2168,10 +2392,75 @@ export class SummaryPanel {
     input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        this.sendChatMessage();
+        if (this.chatBusy) return;
+        void this.sendChatMessage();
       }
     });
-    shadow.querySelector('#sp-chat-send')?.addEventListener('click', () => this.sendChatMessage());
+    shadow.querySelector('#sp-chat-send')?.addEventListener('click', () => {
+      if (this.chatBusy) {
+        this.cancelChatRequest();
+        return;
+      }
+      void this.sendChatMessage();
+    });
+
+    // Copy message text (delegated; the list element persists across re-renders)
+    shadow.querySelector<HTMLElement>('#sp-chat-messages')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.msg-copy');
+      if (!btn) return;
+      const bubble = btn.closest<HTMLElement>('.chat-msg');
+      const msgId = Number(bubble?.dataset.msgId ?? '');
+      const msg = this.chatMessages.find((m) => m.id === msgId);
+      if (!msg) return;
+      const done = () => {
+        btn.classList.add('copied');
+        window.setTimeout(() => btn.classList.remove('copied'), 1200);
+      };
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(msg.text).then(done).catch(done);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = msg.text;
+        ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch { /* best effort */ }
+        ta.remove();
+        done();
+      }
+    });
+
+    // Clear chat — two-step inline confirm (button turns red for ~2.5 s)
+    const clearBtn = shadow.querySelector<HTMLButtonElement>('#sp-chat-clear');
+    clearBtn?.addEventListener('click', () => {
+      if (!clearBtn.classList.contains('confirming')) {
+        clearBtn.classList.add('confirming');
+        const label = clearBtn.querySelector('.chat-clear-label');
+        if (label) label.textContent = 'Точно?';
+        clearBtn.title = 'Нажмите ещё раз, чтобы удалить диалог';
+        if (this.chatClearConfirmTimer !== null) {
+          window.clearTimeout(this.chatClearConfirmTimer);
+        }
+        this.chatClearConfirmTimer = window.setTimeout(() => {
+          clearBtn.classList.remove('confirming');
+          const l = clearBtn.querySelector('.chat-clear-label');
+          if (l) l.textContent = 'Очистить';
+          clearBtn.title = 'Очистить чат (сообщения и история)';
+          this.chatClearConfirmTimer = null;
+          this.syncClearButton(clearBtn.getRootNode() as ShadowRoot);
+        }, 2500);
+        return;
+      }
+      if (this.chatClearConfirmTimer !== null) {
+        window.clearTimeout(this.chatClearConfirmTimer);
+        this.chatClearConfirmTimer = null;
+      }
+      clearBtn.classList.remove('confirming');
+      const label = clearBtn.querySelector('.chat-clear-label');
+      if (label) label.textContent = 'Очистить';
+      clearBtn.title = 'Очистить чат (сообщения и история)';
+      this.clearChat();
+    });
 
     // Model picker popover
     const modelBtn = shadow.querySelector<HTMLButtonElement>('#sp-model-btn');
@@ -2559,6 +2848,10 @@ export class SummaryPanel {
 
           <!-- CHAT PANE (UI skeleton — sending not wired yet) -->
           <div id="sp-pane-chat" class="pane-chat hidden">
+            <button type="button" id="sp-chat-clear" class="chat-clear-btn" title="Очистить чат (сообщения и история)" aria-label="Очистить чат" disabled>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>
+              <span class="chat-clear-label">Очистить</span>
+            </button>
             <div id="sp-chat-scroll" class="chat-scroll">
               <div id="sp-chat-empty" class="chat-empty">
                 <svg class="chat-empty-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -2603,7 +2896,8 @@ export class SummaryPanel {
                 </button>
                 <textarea id="sp-chat-input" class="chat-input" rows="1" placeholder="Спросите о ролике…" aria-label="Сообщение чата"></textarea>
                 <button type="button" id="sp-chat-send" class="send-btn" title="Отправить (Enter)" aria-label="Отправить" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+                  <svg class="icon-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+                  <svg class="icon-stop" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>
                 </button>
               </div>
             </div>

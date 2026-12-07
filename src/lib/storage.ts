@@ -3,7 +3,6 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
   type ExtensionSettings,
-  type OpenRouterModelEntry,
   type SubtitleLang,
   type SubtitlePosition,
   type WordHighlightMode,
@@ -39,21 +38,6 @@ function parseSubtitlePosition(raw: unknown): SubtitlePosition | null {
   };
 }
 
-function isOpenRouterModelEntry(raw: unknown): raw is OpenRouterModelEntry {
-  if (!raw || typeof raw !== 'object') return false;
-  const m = raw as Partial<OpenRouterModelEntry>;
-  return (
-    typeof m.id === 'string' &&
-    m.id.trim().length > 0 &&
-    m.id.length <= 200 &&
-    typeof m.name === 'string' &&
-    m.name.length <= 200 &&
-    typeof m.contextLength === 'number' &&
-    Number.isFinite(m.contextLength) &&
-    m.contextLength >= 0
-  );
-}
-
 function mergeSettings(raw: unknown): ExtensionSettings {
   if (!raw || typeof raw !== 'object') {
     return structuredClone(DEFAULT_SETTINGS);
@@ -79,25 +63,6 @@ function mergeSettings(raw: unknown): ExtensionSettings {
     panelEnTextColor: normalizeHexColor(obj.panelEnTextColor, DEFAULT_SETTINGS.panelEnTextColor),
     tsTextColor: normalizeHexColor(obj.tsTextColor, DEFAULT_SETTINGS.tsTextColor),
     tsPillBgColor: normalizeHexColor(obj.tsPillBgColor, DEFAULT_SETTINGS.tsPillBgColor),
-    openrouter: {
-      apiKey:
-        typeof obj.openrouter?.apiKey === 'string'
-          ? obj.openrouter.apiKey
-          : DEFAULT_SETTINGS.openrouter.apiKey,
-      model:
-        typeof obj.openrouter?.model === 'string'
-          ? obj.openrouter.model.trim()
-          : DEFAULT_SETTINGS.openrouter.model,
-      models: Array.isArray(obj.openrouter?.models)
-        ? obj.openrouter.models.filter(isOpenRouterModelEntry)
-        : structuredClone(DEFAULT_SETTINGS.openrouter.models),
-      modelsFetchedAt:
-        typeof obj.openrouter?.modelsFetchedAt === 'number' &&
-        Number.isFinite(obj.openrouter.modelsFetchedAt) &&
-        obj.openrouter.modelsFetchedAt >= 0
-          ? obj.openrouter.modelsFetchedAt
-          : DEFAULT_SETTINGS.openrouter.modelsFetchedAt,
-    },
     provider:
       obj.provider === 'google' ||
       obj.provider === 'lmstudio' ||
@@ -136,7 +101,6 @@ export async function saveSettings(
     lmstudio: { ...current.lmstudio, ...(patch.lmstudio ?? {}) },
     openai: { ...current.openai, ...(patch.openai ?? {}) },
     gemini: { ...current.gemini, ...(patch.gemini ?? {}) },
-    openrouter: { ...current.openrouter, ...(patch.openrouter ?? {}) },
   });
   await browser.storage.local.set({ [SETTINGS_STORAGE_KEY]: next });
   return next;

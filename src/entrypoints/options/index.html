@@ -12,39 +12,13 @@
       <header class="hero">
         <img src="/icon/96.png" alt="" class="hero-icon" />
         <div>
-          <h1>Оформление и чат</h1>
-          <p class="hero-sub">Подсветка слова, окно панели, субтитры, чат · Babel Fish</p>
+          <h1>Оформление</h1>
+          <p class="hero-sub">Подсветка слова, окно панели, субтитры · Babel Fish</p>
         </div>
       </header>
 
       <div class="layout">
         <div class="controls">
-          <section class="card" id="or-card">
-            <h2>Чат · OpenRouter</h2>
-            <p class="hint">Диалог о видео через облачные модели <a class="or-link" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a> (есть бесплатные <code>:free</code> с лимитом ≈20 запросов/мин и ≈200 в день). Локальная HY-MT2-7B по-прежнему работает только как переводчик субтитров. Ключ хранится локально в браузере.</p>
-
-            <label class="flat-row" for="or-api-key">
-              <span class="row-label">API-ключ OpenRouter</span>
-              <div class="key-row">
-                <input type="password" id="or-api-key" class="key-input" autocomplete="off" spellcheck="false" placeholder="sk-or-v1-…" />
-                <button type="button" id="or-key-toggle" class="ghost-btn" aria-label="Показать или скрыть ключ">Показать</button>
-                <button type="button" id="or-key-clear" class="ghost-btn" title="Удалить сохранённый ключ">Очистить</button>
-              </div>
-            </label>
-
-            <div class="or-refresh-row">
-              <button type="button" id="or-refresh" class="primary-btn">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-                <span>Обновить список бесплатных моделей</span>
-              </button>
-              <span id="or-refresh-status" class="row-meta" role="status"></span>
-            </div>
-            <p class="hint or-note">Каталог бесплатных моделей меняется часто — список кэшируется локально. Выберите конкретную модель ниже; она же будет использоваться в панели «Чат» на YouTube.</p>
-
-            <div id="or-model-list" class="or-model-list" role="radiogroup" aria-label="Модель чата"></div>
-            <p id="or-empty" class="hint or-empty">Список пуст. Укажите ключ и нажмите «Обновить список бесплатных моделей».</p>
-          </section>
-
           <section class="card">
             <h2>Режим подсветки</h2>
             <p class="hint">Какая строка подсвечивается, пока вы слушаете видео.</p>

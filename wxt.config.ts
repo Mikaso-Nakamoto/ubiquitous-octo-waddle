@@ -27,6 +27,7 @@ export default defineConfig({
         'https://www.youtube.com/*',
         'https://i.ytimg.com/*',
         'https://translate.googleapis.com/*',
+        'https://openrouter.ai/*',
         'http://127.0.0.1/*',
         'http://localhost/*',
       ],

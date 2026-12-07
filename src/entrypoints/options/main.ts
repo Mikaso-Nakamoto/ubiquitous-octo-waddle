@@ -6,6 +6,13 @@ import {
   type ExtensionSettings,
   type WordHighlightMode,
 } from '../../types/settings';
+import {
+  formatContextLength,
+  modelBadgeStyle,
+  modelMonogram,
+  shortModelName,
+} from '../../lib/model-list';
+import type { OpenRouterModelsResponse } from '../../types/messages';
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -34,6 +41,13 @@ const panelOpacityValue = $<HTMLSpanElement>('panel-opacity-value');
 const subsOpacityRange = $<HTMLInputElement>('subs-opacity-range');
 const subsOpacityValue = $<HTMLSpanElement>('subs-opacity-value');
 const resetAll = $<HTMLButtonElement>('reset-all');
+const orApiKey = $<HTMLInputElement>('or-api-key');
+const orKeyToggle = $<HTMLButtonElement>('or-key-toggle');
+const orKeyClear = $<HTMLButtonElement>('or-key-clear');
+const orRefresh = $<HTMLButtonElement>('or-refresh');
+const orRefreshStatus = $<HTMLSpanElement>('or-refresh-status');
+const orModelList = $<HTMLDivElement>('or-model-list');
+const orEmpty = $<HTMLParagraphElement>('or-empty');
 
 let settings: ExtensionSettings;
 
@@ -141,6 +155,146 @@ buildColorRow({ key: 'panelEnTextColor', label: 'Текст — английск
 buildColorRow({ key: 'tsTextColor', label: 'Тайм-код — цифры', container: panelColors });
 buildColorRow({ key: 'tsPillBgColor', label: 'Тайм-код — фон', container: panelColors });
 
+// ---------- Чат · OpenRouter ----------
+let orBusy = false;
+
+function formatFetchedAt(ts: number): string {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return sameDay
+    ? `сегодня, ${time}`
+    : `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
+function renderOrModels(): void {
+  const cfg = settings.openrouter;
+  orModelList.textContent = '';
+  const hasModels = cfg.models.length > 0;
+  orEmpty.classList.toggle('hidden', hasModels);
+  orModelList.classList.toggle('hidden', !hasModels);
+
+  for (const model of cfg.models) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'or-model-row' + (model.id === cfg.model ? ' active' : '');
+    row.setAttribute('role', 'radio');
+    row.setAttribute('aria-checked', String(model.id === cfg.model));
+    row.title = model.id;
+
+    const badge = document.createElement('span');
+    badge.className = 'or-badge';
+    badge.style.cssText = modelBadgeStyle(model.id);
+    badge.textContent = modelMonogram(model.id);
+
+    const meta = document.createElement('span');
+    meta.className = 'or-model-meta';
+    const name = document.createElement('span');
+    name.className = 'or-model-name';
+    name.textContent = shortModelName(model.id, model.name);
+    const id = document.createElement('span');
+    id.className = 'or-model-id';
+    id.textContent = model.id;
+    meta.append(name, id);
+
+    const ctx = document.createElement('span');
+    ctx.className = 'or-ctx';
+    ctx.textContent = formatContextLength(model.contextLength);
+
+    row.append(badge, meta, ctx);
+    row.addEventListener('click', () => {
+      if (settings.openrouter.model === model.id) return;
+      void setAndSave({ openrouter: { ...settings.openrouter, model: model.id } });
+    });
+    orModelList.appendChild(row);
+  }
+}
+
+function renderOrSection(): void {
+  const cfg = settings.openrouter;
+  if (orApiKey.value !== cfg.apiKey) {
+    orApiKey.value = cfg.apiKey;
+  }
+  if (!orRefreshStatus.dataset.touched) {
+    orRefreshStatus.textContent = cfg.modelsFetchedAt
+      ? `Обновлено: ${formatFetchedAt(cfg.modelsFetchedAt)} · ${cfg.models.length} моделей`
+      : '';
+  }
+  renderOrModels();
+}
+
+function setOrStatus(text: string, ok: boolean | null = null): void {
+  orRefreshStatus.dataset.touched = '1';
+  orRefreshStatus.textContent = text;
+  orRefreshStatus.style.color = ok === false ? 'var(--err)' : ok === true ? 'var(--ok)' : '';
+}
+
+orKeyToggle.addEventListener('click', () => {
+  const showing = orApiKey.type === 'text';
+  orApiKey.type = showing ? 'password' : 'text';
+  orKeyToggle.textContent = showing ? 'Показать' : 'Скрыть';
+});
+
+orKeyClear.addEventListener('click', () => {
+  orApiKey.value = '';
+  void setAndSave({ openrouter: { ...settings.openrouter, apiKey: '' } });
+});
+
+orApiKey.addEventListener('change', () => {
+  const value = orApiKey.value.trim();
+  if (value === settings.openrouter.apiKey) return;
+  void setAndSave({ openrouter: { ...settings.openrouter, apiKey: value } });
+});
+orApiKey.addEventListener('focus', () => orApiKey.select());
+
+orRefresh.addEventListener('click', () => {
+  if (orBusy) return;
+  orBusy = true;
+  orRefresh.disabled = true;
+  orRefresh.classList.add('spinning');
+  setOrStatus('Загружаю каталог…', null);
+
+  void (async () => {
+    let result: OpenRouterModelsResponse | undefined;
+    try {
+      result = (await browser.runtime.sendMessage({
+        type: 'OPENROUTER_LIST_MODELS',
+      })) as OpenRouterModelsResponse | undefined;
+    } catch (err) {
+      setOrStatus(
+        `Ошибка: ${err instanceof Error ? err.message : 'не удалось связаться с background'}`,
+        false,
+      );
+      return;
+    } finally {
+      orBusy = false;
+      orRefresh.disabled = false;
+      orRefresh.classList.remove('spinning');
+    }
+
+    if (!result?.ok) {
+      setOrStatus(`Не удалось обновить: ${result?.error ?? 'неизвестная ошибка'}`, false);
+      return;
+    }
+    const cfg = settings.openrouter;
+    const keep = result.models.some((m) => m.id === cfg.model)
+      ? cfg.model
+      : (result.models[0]?.id ?? '');
+    settings = await saveSettings({
+      openrouter: {
+        ...cfg,
+        models: result.models,
+        modelsFetchedAt: Date.now(),
+        model: keep,
+      },
+    });
+    renderOrSection();
+    flashSaved();
+    setOrStatus(`✓ Готово: ${result.models.length} бесплатных моделей`, true);
+  })();
+});
+
 // ---------- Preview construction ----------
 interface PreviewLine {
   spans: HTMLSpanElement[];
@@ -203,6 +357,7 @@ function syncForm(): void {
   const subsPct = Math.round(settings.bgOpacity * 100);
   subsOpacityRange.value = String(subsPct);
   subsOpacityValue.textContent = `${subsPct}%`;
+  renderOrSection();
   applyPreviewChrome();
 }
 

@@ -6,7 +6,18 @@ import {
   formatTranscriptMarkdown,
 } from '../lib/summary';
 import type { MergedCue, VideoSummary } from '../types/captions';
-import type { GenerateSummaryResponse, TabVideoStatus } from '../types/messages';
+import type {
+  GenerateSummaryResponse,
+  OpenRouterChatResponse,
+  OpenRouterModelsResponse,
+  TabVideoStatus,
+} from '../types/messages';
+import {
+  formatContextLength,
+  modelBadgeStyle,
+  modelMonogram,
+  shortModelName,
+} from '../lib/model-list';
 import type { ExtensionSettings, SubtitleLang } from '../types/settings';
 import { computeWordTimings, currentWordIndex, type WordTiming } from '../lib/word-timing';
 
@@ -37,6 +48,12 @@ export interface SummaryPanelCallbacks {
   generateSummary: (forceRefresh: boolean) => Promise<GenerateSummaryResponse>;
   updateSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
 }
+
+const CHAT_STOP_WORDS = new Set(
+  (
+    'the,and,for,are,was,were,that,this,with,you,your,have,has,not,but,all,can,will,just,like,what,when,how,why,from,they,them,then,than,это,как,что,так,все,для,при,без,про,или,его,её,они,она,оно,она,мне,того,тоже,еще,ещё,если,когда,чтобы,этот,этом,этой,этого,вот,тут,там,они,них,много,очень,можно,после,перед,через'
+  ).split(','),
+);
 
 const SIDEBAR_HOST_ID = 'babel-fish-sidebar-summary';
 export const DRAWER_HOST_ID = 'babel-fish-drawer-summary';
@@ -531,14 +548,6 @@ const PANEL_CSS = `
   font-size: 10px;
 }
 
-.model-logo--lm {
-  background: linear-gradient(135deg, #4f6df5 0%, #7c3aed 100%);
-}
-
-.model-logo--hy {
-  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
-}
-
 .chat-input {
   flex: 1;
   min-width: 0;
@@ -701,6 +710,79 @@ const PANEL_CSS = `
   border-color: rgba(245, 158, 11, 0.4);
   background: rgba(245, 158, 11, 0.06);
 }
+
+
+/* Model picker popover — dynamic free-model list (OpenRouter) */
+.model-list {
+  max-height: 252px;
+  overflow-y: auto;
+  margin: 2px -2px 0;
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.model-list::-webkit-scrollbar { width: 8px; }
+.model-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 4px; }
+.model-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.model-refresh {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9a9a9a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.model-refresh:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.model-refresh.spinning svg { animation: orspin 0.9s linear infinite; }
+@keyframes orspin { to { transform: rotate(360deg); } }
+.model-empty {
+  padding: 16px 12px;
+  font-size: 11.5px;
+  color: #8a8a8a;
+  text-align: center;
+  line-height: 1.5;
+}
+.model-id {
+  font-size: 9.5px;
+  color: #6f6f6f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-ctx {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: #8ab4ff;
+  background: rgba(62, 166, 255, 0.12);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.model-item.active .model-ctx { background: rgba(245, 158, 11, 0.18); color: #ffd58a; }
+.model-foot-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #3ea6ff;
+  font: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+.model-foot-link:hover { text-decoration: underline; }
+.model-pop-foot.warn { color: #ffb4a6; }
+.chat-msg.pending { opacity: 0.65; }
 
 /* Empty & loading states */
 .empty-state {
@@ -1355,13 +1437,23 @@ export class SummaryPanel {
     }
   }
 
-  // ---------- Chat (UI skeleton) ----------
-  private getChatModel(): string {
-    return this.callbacks.getSettings().chatModel || 'auto';
+  // ---------- Chat (OpenRouter) ----------
+  /** In-memory conversation for the current video (reset on video change) */
+  private chatHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  private chatBusy = false;
+  private chatVideoId: string | null = null;
+  private modelListBusy = false;
+  private modelListError: string | null = null;
+
+  private chatConfig() {
+    return this.callbacks.getSettings().openrouter;
   }
 
-  private chatModelLabel(model: string): string {
-    return model === 'auto' ? 'auto' : model === 'hy-mt2-7b' ? 'HY-MT2-7B' : model;
+  private chatModelLabel(): string {
+    const cfg = this.chatConfig();
+    if (!cfg.model.trim()) return 'Модель не выбрана';
+    const cached = cfg.models.find((m) => m.id === cfg.model);
+    return shortModelName(cfg.model, cached?.name);
   }
 
   private isModelPopOpen(): boolean {
@@ -1381,28 +1473,159 @@ export class SummaryPanel {
     this.setModelPop(!isOpen);
   }
 
+  /** Re-render the popover model list + status foot (kept cheap: ~30 rows) */
+  private renderModelList(): void {
+    const s = this.activeShadow;
+    const list = s?.querySelector<HTMLElement>('#sp-model-list');
+    const foot = s?.querySelector<HTMLElement>('#sp-model-foot');
+    if (!s || !list || !foot) return;
+    const cfg = this.chatConfig();
+
+    list.textContent = '';
+    if (this.modelListBusy) {
+      const row = document.createElement('div');
+      row.className = 'model-empty';
+      row.textContent = 'Загружаю список бесплатных моделей…';
+      list.appendChild(row);
+    } else if (cfg.models.length === 0) {
+      const row = document.createElement('div');
+      row.className = 'model-empty';
+      row.textContent = cfg.apiKey.trim()
+        ? 'Список пуст — нажмите «обновить» справа вверху.'
+        : 'Ключ не задан. Откройте настройки расширения и вставьте ключ OpenRouter.';
+      list.appendChild(row);
+    } else {
+      for (const model of cfg.models) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'model-item' + (model.id === cfg.model ? ' active' : '');
+        btn.dataset.model = model.id;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(model.id === cfg.model));
+        btn.title = model.id;
+
+        const badge = document.createElement('span');
+        badge.className = 'model-logo';
+        badge.style.cssText = modelBadgeStyle(model.id);
+        badge.setAttribute('aria-hidden', 'true');
+        const badgeText = document.createElement('span');
+        badgeText.textContent = modelMonogram(model.id);
+        badge.appendChild(badgeText);
+
+        const meta = document.createElement('span');
+        meta.className = 'model-meta';
+        const name = document.createElement('span');
+        name.className = 'model-name';
+        name.textContent = shortModelName(model.id, model.name);
+        const id = document.createElement('span');
+        id.className = 'model-id';
+        id.textContent = model.id.replace(/:free$/i, ' :free');
+        meta.append(name, id);
+
+        const ctx = document.createElement('span');
+        ctx.className = 'model-ctx';
+        ctx.textContent = formatContextLength(model.contextLength);
+
+        const check = document.createElement('span');
+        check.className = 'model-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+
+        btn.append(badge, meta, ctx, check);
+        btn.addEventListener('click', () => {
+          void this.callbacks
+            .updateSettings({ openrouter: { ...this.chatConfig(), model: model.id } })
+            .then(() => this.setModelPop(false));
+        });
+        list.appendChild(btn);
+      }
+    }
+
+    // Foot = status line
+    foot.classList.toggle('warn', Boolean(this.modelListError));
+    if (this.modelListBusy) {
+      foot.textContent = 'Обновление списка…';
+    } else if (this.modelListError) {
+      foot.textContent = `Не удалось обновить: ${this.modelListError}`;
+    } else if (!cfg.apiKey.trim()) {
+      foot.innerHTML = '';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'model-foot-link';
+      btn.id = 'sp-open-options';
+      btn.textContent = 'Открыть настройки Babel Fish →';
+      foot.appendChild(btn);
+    } else if (cfg.modelsFetchedAt) {
+      const d = new Date(cfg.modelsFetchedAt);
+      const sameDay = d.toDateString() === new Date().toDateString();
+      const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      const when = sameDay
+        ? `сегодня, ${time}`
+        : `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}, ${time}`;
+      foot.textContent = `Обновлено: ${when} · ${cfg.models.length} моделей`;
+    } else {
+      foot.textContent = 'Список не загружен — нажмите «обновить» справа вверху.';
+    }
+
+    const refreshBtn = s.querySelector<HTMLButtonElement>('#sp-model-refresh');
+    refreshBtn?.classList.toggle('spinning', this.modelListBusy);
+    refreshBtn?.toggleAttribute('disabled', this.modelListBusy);
+  }
+
   /** Reflect the current chat model selection in the composer chrome */
   private syncChatChrome(): void {
     const s = this.activeShadow;
     if (!s) return;
     this.setModelPop(false);
-    const model = this.getChatModel();
-    const label = this.chatModelLabel(model);
+    const label = this.chatModelLabel();
+    const cfg = this.chatConfig();
     const nameEl = s.querySelector<HTMLElement>('#sp-model-name');
-    if (nameEl) nameEl.textContent = label;
+    if (nameEl) {
+      nameEl.textContent = label;
+      nameEl.title = cfg.model || '';
+    }
     const emptyModel = s.querySelector<HTMLElement>('#sp-chat-empty-model');
     if (emptyModel) emptyModel.textContent = label;
     const logo = s.querySelector<HTMLElement>('#sp-model-logo');
     if (logo) {
-      const isHy = model === 'hy-mt2-7b';
-      logo.classList.toggle('model-logo--hy', isHy);
-      logo.classList.toggle('model-logo--lm', !isHy);
+      logo.style.cssText = modelBadgeStyle(cfg.model || 'ai');
       const span = logo.querySelector('span');
-      if (span) span.textContent = isHy ? 'HY' : 'LM';
+      if (span) span.textContent = cfg.model ? modelMonogram(cfg.model) : 'AI';
     }
-    s.querySelectorAll<HTMLButtonElement>('.model-item').forEach((item) => {
-      item.classList.toggle('active', (item.dataset.model ?? 'auto') === model);
-    });
+    this.renderModelList();
+  }
+
+  private async refreshModelList(): Promise<void> {
+    if (this.modelListBusy) return;
+    this.modelListBusy = true;
+    this.modelListError = null;
+    this.renderModelList();
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: 'OPENROUTER_LIST_MODELS',
+      })) as OpenRouterModelsResponse | undefined;
+      if (!res?.ok) {
+        this.modelListError = res?.error ?? 'неизвестная ошибка';
+        return;
+      }
+      const cfg = this.chatConfig();
+      const keep = res.models.some((m) => m.id === cfg.model)
+        ? cfg.model
+        : (res.models[0]?.id ?? '');
+      await this.callbacks.updateSettings({
+        openrouter: {
+          ...cfg,
+          models: res.models,
+          modelsFetchedAt: Date.now(),
+          model: keep,
+        },
+      });
+    } catch (err) {
+      this.modelListError = err instanceof Error ? err.message : 'не удалось связаться с background';
+    } finally {
+      this.modelListBusy = false;
+      this.renderModelList();
+    }
   }
 
   private onChatInput(): void {
@@ -1413,40 +1636,171 @@ export class SummaryPanel {
     // Auto-grow up to ~132px
     input.style.height = 'auto';
     input.style.height = `${Math.min(132, Math.max(40, input.scrollHeight))}px`;
-    send.disabled = input.value.trim().length === 0;
+    send.disabled = this.chatBusy || input.value.trim().length === 0;
   }
 
-  private sendChatMessage(): void {
+  /** Reset the conversation view when the video changes */
+  private resetChatView(): void {
+    const s = this.activeShadow;
+    const list = s?.querySelector<HTMLElement>('#sp-chat-messages');
+    if (list) list.textContent = '';
+    s?.querySelector<HTMLElement>('#sp-chat-empty')?.classList.remove('hidden');
+    this.chatHistory = [];
+    this.chatBusy = false;
+  }
+
+  private scrollChatToBottom(): void {
+    const scroll = this.activeShadow?.querySelector<HTMLElement>('#sp-chat-scroll');
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  private appendChatBubble(kind: 'user' | 'ai' | 'note', metaText: string | null): HTMLElement {
+    const list = this.activeShadow?.querySelector<HTMLElement>('#sp-chat-messages');
+    const bubble = document.createElement('div');
+    bubble.className = `chat-msg ${kind}`;
+    if (metaText) {
+      const meta = document.createElement('span');
+      meta.className = 'msg-meta';
+      meta.textContent = metaText;
+      bubble.appendChild(meta);
+    }
+    const body = document.createElement('span');
+    body.className = 'msg-body';
+    bubble.appendChild(body);
+    list?.appendChild(bubble);
+    this.scrollChatToBottom();
+    return bubble;
+  }
+
+  /** Summary + top-5 transcript cues by word overlap with the question */
+  private buildChatContext(question: string): {
+    tldr?: string;
+    takeaways?: string[];
+    cues?: Array<{ startMs: number; text: string }>;
+  } {
+    const summary = this.activeSummary;
+    const tldr = summary?.tldr?.trim() || undefined;
+    const takeaways = summary?.takeaways?.map((t) => t.trim()).filter(Boolean).slice(0, 6);
+
+    const tokens = (question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter(
+      (t) => !CHAT_STOP_WORDS.has(t),
+    );
+    const unique = [...new Set(tokens)];
+    const scored: Array<{ startMs: number; text: string; score: number }> = [];
+    if (unique.length > 0) {
+      for (const cue of this.callbacks.getCues()) {
+        const en = cue.text ?? '';
+        const ru = cue.translatedText ?? '';
+        const hay = `${en} ${ru}`.toLowerCase();
+        let score = 0;
+        for (const t of unique) {
+          if (hay.includes(t)) score += 1;
+        }
+        if (score > 0) {
+          scored.push({
+            startMs: cue.startMs,
+            text: ru ? `${en} — ${ru}` : en,
+            score,
+          });
+        }
+      }
+      scored.sort((a, b) => b.score - a.score);
+      scored.splice(5);
+      scored.sort((a, b) => a.startMs - b.startMs);
+    }
+
+    const picked: Array<{ startMs: number; text: string }> = [];
+    let total = 0;
+    for (const cue of scored) {
+      if (total + cue.text.length > 1800) break;
+      total += cue.text.length;
+      picked.push({ startMs: cue.startMs, text: cue.text });
+    }
+
+    return {
+      tldr,
+      takeaways: takeaways && takeaways.length > 0 ? takeaways : undefined,
+      cues: picked.length > 0 ? picked : undefined,
+    };
+  }
+
+  private async sendChatMessage(): Promise<void> {
     const s = this.activeShadow;
     const input = s?.querySelector<HTMLTextAreaElement>('#sp-chat-input');
-    const list = s?.querySelector<HTMLElement>('#sp-chat-messages');
     const empty = s?.querySelector<HTMLElement>('#sp-chat-empty');
-    if (!s || !input || !list) return;
+    if (!s || !input) return;
+
+    const status = this.callbacks.getStatus();
+    if (status.videoId !== this.chatVideoId) {
+      this.chatVideoId = status.videoId;
+      this.resetChatView();
+    }
+    // Re-resolve input after a possible reset
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || this.chatBusy) return;
 
     empty?.classList.add('hidden');
-
-    const userBubble = document.createElement('div');
-    userBubble.className = 'chat-msg user';
-    userBubble.textContent = text;
-    list.appendChild(userBubble);
-
-    const note = document.createElement('div');
-    note.className = 'chat-msg note';
-    const meta = document.createElement('span');
-    meta.className = 'msg-meta';
-    meta.textContent = `Babel Fish · ${this.chatModelLabel(this.getChatModel())}`;
-    const body = document.createElement('span');
-    body.textContent = 'Отправка ещё не подключена — это визуальная заготовка интерфейса. В следующем шаге я свяжу чат с вашей LM Studio, и отвечу по конспекту и релевантному транскрипту.';
-    note.append(meta, body);
-    list.appendChild(note);
+    const userBubble = this.appendChatBubble('user', null);
+    const userBody = userBubble.querySelector<HTMLElement>('.msg-body');
+    if (userBody) userBody.textContent = text;
 
     input.value = '';
     this.onChatInput();
 
-    const scroll = s.querySelector<HTMLElement>('#sp-chat-scroll');
-    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    const cfg = this.chatConfig();
+    const meta = `Babel Fish · ${this.chatModelLabel()}`;
+    if (!cfg.apiKey.trim() || !cfg.model.trim()) {
+      const note = this.appendChatBubble('note', null);
+      const body = note.querySelector<HTMLElement>('.msg-body');
+      if (body) {
+        body.textContent =
+          'Нужен ключ OpenRouter и выбранная модель: откройте настройки расширения (Babel Fish → «Чат · OpenRouter»), вставьте ключ и нажмите «Обновить список бесплатных моделей».';
+      }
+      return;
+    }
+
+    this.chatBusy = true;
+    this.onChatInput();
+    const pending = this.appendChatBubble('ai', meta);
+    pending.classList.add('pending');
+    const pendingBody = pending.querySelector<HTMLElement>('.msg-body');
+    if (pendingBody) pendingBody.textContent = 'Думаю…';
+
+    const context = this.buildChatContext(text);
+    let res: OpenRouterChatResponse | undefined;
+    try {
+      res = (await browser.runtime.sendMessage({
+        type: 'OPENROUTER_CHAT',
+        videoTitle: status.videoTitle || '',
+        channelName: status.channelName || '',
+        question: text,
+        history: this.chatHistory.slice(-8),
+        context,
+        settings: this.callbacks.getSettings(),
+      })) as OpenRouterChatResponse | undefined;
+    } catch (err) {
+      res = {
+        ok: false,
+        error: err instanceof Error ? err.message : 'не удалось связаться с background',
+      };
+    }
+
+    this.chatBusy = false;
+    pending.classList.remove('pending');
+
+    if (res?.ok) {
+      if (pendingBody) pendingBody.textContent = res.answer;
+      this.chatHistory.push({ role: 'user', content: text });
+      this.chatHistory.push({ role: 'assistant', content: res.answer });
+    } else {
+      pending.classList.remove('ai');
+      pending.classList.add('note');
+      const errText = res?.error ?? 'неизвестная ошибка';
+      if (pendingBody) pendingBody.textContent = `Ошибка: ${errText}`;
+    }
+
+    this.onChatInput();
+    this.scrollChatToBottom();
   }
 
   private isTheaterMode(): boolean {
@@ -1742,14 +2096,18 @@ export class SummaryPanel {
       e.stopPropagation();
       this.toggleModelPop();
     });
-    shadow.querySelectorAll<HTMLButtonElement>('.model-item').forEach((item) => {
-      item.addEventListener('click', () => {
-        void this.callbacks.updateSettings({ chatModel: item.dataset.model ?? 'auto' });
-        this.setModelPop(false);
-      });
+    shadow.querySelector('#sp-model-refresh')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.refreshModelList();
     });
     shadow.addEventListener('click', (e) => {
-      if (this.isModelPopOpen() && !(e.target as HTMLElement).closest('.composer-wrap')) {
+      const target = e.target as HTMLElement;
+      if (target.closest('#sp-open-options')) {
+        void browser.runtime.sendMessage({ type: 'OPEN_OPTIONS_PAGE' }).catch(() => undefined);
+        this.setModelPop(false);
+        return;
+      }
+      if (this.isModelPopOpen() && !target.closest('.composer-wrap')) {
         this.setModelPop(false);
       }
     });
@@ -2123,7 +2481,7 @@ export class SummaryPanel {
                   <circle cx="30" cy="19" r="1.5" fill="currentColor" opacity="0.85"/>
                 </svg>
                 <div class="chat-empty-title">Спросите о ролике</div>
-                <div class="chat-empty-sub">Диалог с локальной моделью (LM Studio · <span id="sp-chat-empty-model">auto</span>). Скоро ответит по конспекту и транскрипту видео.</div>
+                <div class="chat-empty-sub">Диалог с облачной моделью (OpenRouter · <span id="sp-chat-empty-model">модель не выбрана</span>). Отвечает по конспекту и транскрипту видео.</div>
                 <div class="chat-chips">
                   <button type="button" class="chat-chip" data-q="О чём этот ролик, если коротко?">О чём этот ролик?</button>
                   <button type="button" class="chat-chip" data-q="Объясни простыми словами самое сложное место в ролике">Объясни сложное место</button>
@@ -2134,31 +2492,21 @@ export class SummaryPanel {
             </div>
 
             <div id="sp-composer-wrap" class="composer-wrap">
-              <div id="sp-model-pop" class="model-pop hidden" role="listbox" aria-label="Модель чата">
-                <div class="model-pop-head">Модель чата</div>
-                <button type="button" class="model-item" data-model="auto" role="option">
-                  <span class="model-logo model-logo--lm" aria-hidden="true"><span>LM</span></span>
-                  <span class="model-meta">
-                    <span class="model-name">LM Studio · auto</span>
-                    <span class="model-sub">Активная модель на сервере, который указан в движке</span>
-                  </span>
-                  <span class="model-check" aria-hidden="true">✓</span>
-                </button>
-                <button type="button" class="model-item" data-model="hy-mt2-7b" role="option">
-                  <span class="model-logo model-logo--hy" aria-hidden="true"><span>HY</span></span>
-                  <span class="model-meta">
-                    <span class="model-name">HY-MT2-7B</span>
-                    <span class="model-sub">Tencent Hunyuan · переводчик, слабее в диалоге</span>
-                  </span>
-                  <span class="model-check" aria-hidden="true">✓</span>
-                </button>
-                <div class="model-pop-foot">Отправка следующей итерацией — сейчас это визуальная заготовка.</div>
+              <div id="sp-model-pop" class="model-pop hidden" role="listbox" aria-label="Модель чата (OpenRouter)">
+                <div class="model-pop-head">
+                  <span>Модель чата · OpenRouter</span>
+                  <button type="button" id="sp-model-refresh" class="model-refresh" title="Обновить список бесплатных моделей" aria-label="Обновить список бесплатных моделей">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                  </button>
+                </div>
+                <div id="sp-model-list" class="model-list"></div>
+                <div id="sp-model-foot" class="model-pop-foot">Список не загружен — нажмите «обновить» справа вверху.</div>
               </div>
 
               <div class="composer">
                 <button type="button" id="sp-model-btn" class="model-btn" title="Выбрать модель чата" aria-expanded="false" aria-controls="sp-model-pop">
-                  <span id="sp-model-logo" class="model-logo model-logo--lm model-logo--sm" aria-hidden="true"><span>LM</span></span>
-                  <span id="sp-model-name" class="model-btn-text">auto</span>
+                  <span id="sp-model-logo" class="model-logo model-logo--sm" style="background: hsl(220 58% 40%)" aria-hidden="true"><span>AI</span></span>
+                  <span id="sp-model-name" class="model-btn-text">Модель не выбрана</span>
                   <svg class="model-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
                 </button>
                 <textarea id="sp-chat-input" class="chat-input" rows="1" placeholder="Спросите о ролике…" aria-label="Сообщение чата"></textarea>

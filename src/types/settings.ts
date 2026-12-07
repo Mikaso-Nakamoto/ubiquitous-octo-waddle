@@ -24,6 +24,26 @@ export interface GeminiConfig {
   model: string;   // e.g. gemini-2.5-flash-lite
 }
 
+/** One free model from the OpenRouter catalog (cached locally for offline display) */
+export interface OpenRouterModelEntry {
+  /** e.g. 'meta-llama/llama-3.3-70b-instruct:free' */
+  id: string;
+  /** Human-readable display name, e.g. 'Meta: Llama 3.3 70B Instruct (free)' */
+  name: string;
+  /** Context window in tokens (0 = unknown) */
+  contextLength: number;
+}
+
+export interface OpenRouterConfig {
+  apiKey: string;
+  /** Selected model id ('' = not chosen yet) */
+  model: string;
+  /** Cached catalog of free models, refreshed on demand */
+  models: OpenRouterModelEntry[];
+  /** Epoch ms of the last successful catalog refresh (0 = never) */
+  modelsFetchedAt: number;
+}
+
 export interface ExtensionSettings {
   enabled: boolean;
   /** Subtitle background opacity: 0.0 to 1.0 */
@@ -50,8 +70,8 @@ export interface ExtensionSettings {
   tsTextColor: string;
   /** Timestamp pill background base color (hex; rendered translucent) */
   tsPillBgColor: string;
-  /** Chat model selection (UI skeleton): 'auto' = active model in LM Studio, or an explicit model id */
-  chatModel: string;
+  /** Chat about the video goes through OpenRouter (cloud); HY-MT2-7B stays a subtitle translator */
+  openrouter: OpenRouterConfig;
   provider: ProviderId;
   lmstudio: LmStudioConfig;
   openai: OpenAiCompatConfig;
@@ -72,7 +92,12 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   panelEnTextColor: '#a9a9a9',
   tsTextColor: '#3ea6ff',
   tsPillBgColor: '#3ea6ff',
-  chatModel: 'auto',
+  openrouter: {
+    apiKey: '',
+    model: '',
+    models: [],
+    modelsFetchedAt: 0,
+  },
   provider: 'google',
   lmstudio: {
     baseUrl: 'http://127.0.0.1:1234/v1',

@@ -1,5 +1,5 @@
 import type { VideoCaptionMeta, VideoSummary } from './captions';
-import type { ExtensionSettings, ProviderId } from './settings';
+import type { ExtensionSettings, OpenRouterModelEntry, ProviderId } from './settings';
 
 export const BRIDGE_CHANNEL = 'YT_RU_SUBS_BRIDGE_V1';
 
@@ -95,6 +95,13 @@ export interface TabTranscriptPayload {
   cues: Array<{ startMs: number; endMs: number; text: string }>;
 }
 
+/** Video context attached to a chat request (already summarized upstream) */
+export interface ChatContextPayload {
+  tldr?: string;
+  takeaways?: string[];
+  cues?: Array<{ startMs: number; text: string }>;
+}
+
 /** Messages sent to Background Event Page via browser.runtime.sendMessage */
 export type RuntimeRequest =
   | {
@@ -163,6 +170,18 @@ export type RuntimeRequest =
   | {
       type: 'GET_VIDEO_THUMBNAIL';
       videoId: string;
+    }
+  | {
+      type: 'OPENROUTER_LIST_MODELS';
+    }
+  | {
+      type: 'OPENROUTER_CHAT';
+      videoTitle: string;
+      channelName: string;
+      question: string;
+      history: Array<{ role: 'user' | 'assistant'; content: string }>;
+      context: ChatContextPayload;
+      settings: ExtensionSettings;
     };
 
 export type GenerateSummaryResponse =
@@ -206,3 +225,11 @@ export type ThumbnailResponse =
       ok: false;
       error?: string;
     };
+
+export type OpenRouterModelsResponse =
+  | { ok: true; models: OpenRouterModelEntry[] }
+  | { ok: false; error: string };
+
+export type OpenRouterChatResponse =
+  | { ok: true; answer: string; model: string }
+  | { ok: false; error: string; rateLimited?: boolean };

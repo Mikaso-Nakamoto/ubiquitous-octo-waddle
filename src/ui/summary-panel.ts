@@ -1270,8 +1270,18 @@ export class SummaryPanel {
     );
 
     shadow.querySelector('#sp-btn-locate')?.addEventListener('click', () => {
-      const current = shadow.querySelector<HTMLElement>('.tr-row.current');
-      current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Scroll ONLY the transcript list — scrollIntoView() would also scroll the
+      // whole YouTube page (tugging the layout and revealing videos below the player).
+      const list = shadow.querySelector<HTMLElement>('#sp-tr-list');
+      const current = list?.querySelector<HTMLElement>('.tr-row.current');
+      if (list && current) {
+        const target =
+          current.getBoundingClientRect().top -
+          list.getBoundingClientRect().top +
+          list.scrollTop -
+          list.clientHeight * 0.38;
+        list.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+      }
     });
   }
 

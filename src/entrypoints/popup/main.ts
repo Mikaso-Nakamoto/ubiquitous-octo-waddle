@@ -249,7 +249,7 @@ async function initPopup(): Promise<void> {
     },
     gemini: {
       apiKey: gemKey.value.trim(),
-      model: gemModel.value.trim() || 'gemini-2.5-flash-lite',
+      model: gemModel.value.trim() || 'gemini-3.5-flash-lite',
     },
   });
 

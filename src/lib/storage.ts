@@ -81,9 +81,29 @@ function mergeSettings(raw: unknown): ExtensionSettings {
     },
     gemini: {
       apiKey: obj.gemini?.apiKey ?? DEFAULT_SETTINGS.gemini.apiKey,
-      model: obj.gemini?.model?.trim() || DEFAULT_SETTINGS.gemini.model,
+      // Google retired the 2.5 line for new users (404 "no longer available") —
+      // upgrade stale stored ids instead of failing at request time.
+      model: migrateGeminiModel(obj.gemini?.model?.trim()) || DEFAULT_SETTINGS.gemini.model,
     },
   };
+}
+
+/** Models Google shut for new API keys; map to the recommended replacement. */
+const RETIRED_GEMINI_MODELS: Record<string, string> = {
+  'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite-preview-09-2025': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash-lite-001': 'gemini-3.5-flash-lite',
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-preview-09-2025': 'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-preview-09-25': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite-preview': 'gemini-3.5-flash-lite',
+};
+
+function migrateGeminiModel(model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  return RETIRED_GEMINI_MODELS[model] ?? model;
 }
 
 export async function loadSettings(): Promise<ExtensionSettings> {

@@ -34,7 +34,7 @@ export class GeminiProvider implements TranslationProvider {
 
   constructor(config: GeminiConfig) {
     this.apiKey = config.apiKey.trim();
-    this.model = config.model.trim() || 'gemini-2.5-flash-lite';
+    this.model = config.model.trim() || 'gemini-3.5-flash-lite';
   }
 
   private getEndpoint(): string {

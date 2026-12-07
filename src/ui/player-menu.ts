@@ -585,7 +585,7 @@ export class PlayerSettingsMenu {
       },
       gemini: {
         apiKey: this.q<HTMLInputElement>('#bf-gem-key')?.value.trim() ?? '',
-        model: val('#bf-gem-model', 'gemini-2.5-flash-lite'),
+        model: val('#bf-gem-model', 'gemini-3.5-flash-lite'),
       },
     };
   }
@@ -874,7 +874,7 @@ export class PlayerSettingsMenu {
               <span class="field-label">Gemini API Key</span>
               <input type="password" id="bf-gem-key" class="input" placeholder="AIza..." autocomplete="off" />
               <span class="field-label">Модель</span>
-              <input type="text" id="bf-gem-model" class="input" placeholder="gemini-2.5-flash-lite" />
+              <input type="text" id="bf-gem-model" class="input" placeholder="gemini-3.5-flash-lite" />
             </div>
 
             <button type="button" id="bf-btn-test" class="action-btn">Проверить соединение</button>

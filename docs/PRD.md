@@ -182,7 +182,7 @@ interface TranslationProvider {
      * `Бесплатный (Google Translate)`
      * `LM Studio (Локально)` → поля: URL (`http://127.0.0.1:1234/v1`), Модель (`auto` — подтягивается из `/v1/models`, или выбор из списка загруженных)
      * `OpenAI-совместимый API` → поля: Base URL, API Key, Модель
-     * `Google Gemini` → поля: API Key, Модель (`gemini-2.5-flash-lite`)
+     * `Google Gemini` → поля: API Key, Модель (`gemini-3.5-flash-lite`)
    * Кнопка **«Проверить соединение»** (для LLM-режимов) и краткая строка статуса текущего видео.
 
 ---

@@ -21,7 +21,7 @@ export interface OpenAiCompatConfig {
 
 export interface GeminiConfig {
   apiKey: string;
-  model: string;   // e.g. gemini-2.5-flash-lite
+  model: string;   // e.g. gemini-3.5-flash-lite
 }
 
 export interface ExtensionSettings {
@@ -82,7 +82,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   },
   gemini: {
     apiKey: '',
-    model: 'gemini-2.5-flash-lite',
+    model: 'gemini-3.5-flash-lite',
   },
 };
 

@@ -178,6 +178,9 @@ export default defineBackground({
           case 'GET_VIDEO_THUMBNAIL':
             return handleGetVideoThumbnail(req);
 
+          case 'PING':
+            return Promise.resolve({ ok: true });
+
           default:
             return undefined;
         }
@@ -349,7 +352,7 @@ async function handleGenerateSummary(
       1,
       ...req.cues.map((c) => Math.floor((c.endMs || c.startMs) / 1000)),
     );
-    const transcript = buildTimestampedTranscript(req.cues, 13500);
+    const transcript = buildTimestampedTranscript(req.cues, 8000);
     const out = await provider.summarizeTranscript(
       {
         videoTitle: req.videoTitle,

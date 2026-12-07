@@ -70,6 +70,35 @@ function sendRuntimeMessage<T>(req: RuntimeRequest): Promise<T> {
   return browser.runtime.sendMessage(req) as Promise<T>;
 }
 
+/**
+ * Firefox/Zen event pages (and Chrome MV3 service workers) are suspended when idle —
+ * an ongoing fetch does NOT keep them alive, so a long LM Studio call can outlive the
+ * background context and the content script gets "Receiving end does not exist".
+ * This wrapper pings the background every 15s while the request is in flight
+ * (each message is a browser event that resets the idle timer) and adds a hard timeout.
+ */
+function sendWithKeepAlive<T>(req: RuntimeRequest, timeoutMs = 360_000): Promise<T> {
+  const heartbeat = window.setInterval(() => {
+    void browser.runtime
+      .sendMessage({ type: 'PING' } satisfies RuntimeRequest)
+      .catch(() => undefined);
+  }, 15_000);
+  const timeout = new Promise<T>((_resolve, reject) => {
+    window.setTimeout(
+      () =>
+        reject(
+          new Error(
+            'LM Studio не ответил за 6 минут. Проверьте, что Local Server запущен и модель отвечает; попробуйте другую модель или более короткое видео.',
+          ),
+        ),
+      timeoutMs,
+    );
+  });
+  return Promise.race([sendRuntimeMessage<T>(req), timeout]).finally(() =>
+    window.clearInterval(heartbeat),
+  );
+}
+
 export default defineContentScript({
   matches: ['https://www.youtube.com/*'],
   runAt: 'document_idle',
@@ -159,7 +188,7 @@ class YouTubeSubtitleController {
             error: 'У этого видео не найдены английские субтитры для конспекта.',
           };
         }
-        return sendRuntimeMessage<GenerateSummaryResponse>({
+        return sendWithKeepAlive<GenerateSummaryResponse>({
           type: 'GENERATE_SUMMARY',
           videoId: transcript.videoId,
           videoTitle: transcript.videoTitle,

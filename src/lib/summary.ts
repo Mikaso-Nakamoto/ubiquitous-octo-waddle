@@ -130,8 +130,8 @@ export function buildSummarySystemPrompt(): string {
     'Rules:',
     '1. Write everything in clear, natural, modern Russian. Keep established IT/AI terms (LLM, API, Claude, prompt) natural.',
     '2. "tldr": 1–2 concise sentences capturing the main idea of the video (no fluff).',
-    '3. "takeaways": 3–5 short, high-signal bullet points (each 1 concise sentence).',
-    '4. "chapters": 4–9 chronological key moments. For "timestamp", COPY the exact "MM:SS" (or "H:MM:SS") marker directly from the [MM:SS] tags in the transcript — NEVER invent timestamps beyond the end of the transcript.',
+    '3. "takeaways": 3–4 short, high-signal bullet points (each 1 concise sentence).',
+    '4. "chapters": 4–6 chronological key moments. For "timestamp", COPY the exact "MM:SS" (or "H:MM:SS") marker directly from the [MM:SS] tags in the transcript — NEVER invent timestamps beyond the end of the transcript.',
     '5. Output ONLY valid JSON matching: {"tldr":"...","takeaways":["..."],"chapters":[{"timestamp":"00:00","title":"...","bullet":"..."}]}.',
   ].join('\n');
 }

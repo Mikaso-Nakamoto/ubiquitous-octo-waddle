@@ -163,6 +163,10 @@ export type RuntimeRequest =
   | {
       type: 'GET_VIDEO_THUMBNAIL';
       videoId: string;
+    }
+  | {
+      /** Keep-alive ping for long-running work (event page/service worker lifetime) */
+      type: 'PING';
     };
 
 export type GenerateSummaryResponse =

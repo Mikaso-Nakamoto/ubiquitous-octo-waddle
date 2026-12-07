@@ -49,6 +49,15 @@ export interface SummaryPanelCallbacks {
   updateSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
 }
 
+interface ChatViewMessage {
+  id: number;
+  role: 'user' | 'ai' | 'note';
+  text: string;
+  meta: string | null;
+  time: number;
+  pending?: boolean;
+}
+
 const CHAT_STOP_WORDS = new Set(
   (
     'the,and,for,are,was,were,that,this,with,you,your,have,has,not,but,all,can,will,just,like,what,when,how,why,from,they,them,then,than,это,как,что,так,все,для,при,без,про,или,его,её,они,она,оно,она,мне,того,тоже,еще,ещё,если,когда,чтобы,этот,этом,этой,этого,вот,тут,там,они,них,много,очень,можно,после,перед,через'
@@ -473,6 +482,28 @@ const PANEL_CSS = `
   font-size: 10.5px;
   color: #888888;
   margin-bottom: 3px;
+}
+
+.msg-body {
+  display: block;
+}
+
+.msg-time {
+  display: block;
+  margin-top: 5px;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.38);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-msg.user .msg-time {
+  text-align: right;
+  color: rgba(255, 228, 174, 0.45);
+}
+
+.chat-msg.note .msg-time {
+  color: rgba(168, 212, 255, 0.45);
 }
 
 /* Composer */
@@ -1269,11 +1300,14 @@ export class SummaryPanel {
     this.lastActiveCueId = -1;
     this.drawerOpen = false;
     this.expanded = true;
+    this.resetChatState();
+    this.chatVideoId = videoId;
 
     if (videoId) {
       void this.probeCachedSummary(videoId);
     }
     this.render();
+    this.paintChat();
   }
 
   openWorkspace(tab: PanelTab = 'summary'): void {
@@ -1438,6 +1472,9 @@ export class SummaryPanel {
   // ---------- Chat (OpenRouter) ----------
   /** In-memory conversation for the current video (reset on video change) */
   private chatHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  /** View-state message list — single source of truth rendered into both panel roots */
+  private chatMessages: ChatViewMessage[] = [];
+  private chatSeq = 0;
   private chatBusy = false;
   private chatVideoId: string | null = null;
   private modelListBusy = false;
@@ -1636,37 +1673,93 @@ export class SummaryPanel {
     send.disabled = this.chatBusy || input.value.trim().length === 0;
   }
 
-  /** Reset the conversation view when the video changes */
-  private resetChatView(): void {
-    const s = this.activeShadow;
-    const list = s?.querySelector<HTMLElement>('#sp-chat-messages');
-    if (list) list.textContent = '';
-    s?.querySelector<HTMLElement>('#sp-chat-empty')?.classList.remove('hidden');
-    this.chatHistory = [];
-    this.chatBusy = false;
+  /** HH:MM timestamp rendered under every bubble */
+  private formatMsgTime(ts: number): string {
+    return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   }
 
-  private scrollChatToBottom(): void {
-    const scroll = this.activeShadow?.querySelector<HTMLElement>('#sp-chat-scroll');
-    if (scroll) scroll.scrollTop = scroll.scrollHeight;
-  }
-
-  private appendChatBubble(kind: 'user' | 'ai' | 'note', metaText: string | null): HTMLElement {
-    const list = this.activeShadow?.querySelector<HTMLElement>('#sp-chat-messages');
+  private buildChatBubble(msg: ChatViewMessage): HTMLElement {
     const bubble = document.createElement('div');
-    bubble.className = `chat-msg ${kind}`;
-    if (metaText) {
+    bubble.className = `chat-msg ${msg.role}${msg.pending ? ' pending' : ''}`;
+    if (msg.meta) {
       const meta = document.createElement('span');
       meta.className = 'msg-meta';
-      meta.textContent = metaText;
+      meta.textContent = msg.meta;
       bubble.appendChild(meta);
     }
     const body = document.createElement('span');
     body.className = 'msg-body';
+    body.textContent = msg.text;
     bubble.appendChild(body);
-    list?.appendChild(bubble);
-    this.scrollChatToBottom();
+    const time = document.createElement('span');
+    time.className = 'msg-time';
+    time.textContent = this.formatMsgTime(msg.time);
+    bubble.appendChild(time);
     return bubble;
+  }
+
+  /** Repaint the chat pane in one specific root from the shared message list */
+  private paintChatIn(root: ShadowRoot | null): void {
+    if (!root) return;
+    const list = root.querySelector<HTMLElement>('#sp-chat-messages');
+    if (!list) return;
+    list.textContent = '';
+    for (const msg of this.chatMessages) {
+      list.appendChild(this.buildChatBubble(msg));
+    }
+    root
+      .querySelector<HTMLElement>('#sp-chat-empty')
+      ?.classList.toggle('hidden', this.chatMessages.length > 0);
+    const input = root.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+    const send = root.querySelector<HTMLButtonElement>('#sp-chat-send');
+    if (send && input) {
+      send.disabled = this.chatBusy || input.value.trim().length === 0;
+    }
+    const scroll = root.querySelector<HTMLElement>('#sp-chat-scroll');
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  /**
+   * Repaint every mounted panel root (sidebar host + fullscreen drawer host) so the
+   * chat looks and behaves identically in both layouts.
+   */
+  private paintChat(): void {
+    if (this.sidebarHost?.isConnected) {
+      this.paintChatIn(this.sidebarHost.shadowRoot);
+    }
+    if (this.drawerHost?.isConnected) {
+      this.paintChatIn(this.drawerHost.shadowRoot);
+    }
+  }
+
+  /** Append a message to the shared list and repaint all mounted roots */
+  private pushChatMessage(
+    role: 'user' | 'ai' | 'note',
+    text: string,
+    meta: string | null = null,
+    pending = false,
+  ): number {
+    this.chatMessages.push({ id: ++this.chatSeq, role, text, meta, time: Date.now(), pending });
+    if (this.chatMessages.length > 100) {
+      this.chatMessages.splice(0, this.chatMessages.length - 100);
+    }
+    this.paintChat();
+    return this.chatSeq;
+  }
+
+  /** Patch a pending message (resolved / failed) in the shared list and repaint */
+  private updateChatMessage(id: number, patch: Partial<Omit<ChatViewMessage, 'id'>>): void {
+    const msg = this.chatMessages.find((m) => m.id === id);
+    if (!msg) return;
+    Object.assign(msg, patch);
+    this.paintChat();
+  }
+
+  /** Drop the whole conversation (new video) */
+  private resetChatState(): void {
+    this.chatHistory = [];
+    this.chatMessages = [];
+    this.chatBusy = false;
   }
 
   /** Summary + top-5 transcript cues by word overlap with the question */
@@ -1724,44 +1817,35 @@ export class SummaryPanel {
   private async sendChatMessage(): Promise<void> {
     const s = this.activeShadow;
     const input = s?.querySelector<HTMLTextAreaElement>('#sp-chat-input');
-    const empty = s?.querySelector<HTMLElement>('#sp-chat-empty');
     if (!s || !input) return;
 
     const status = this.callbacks.getStatus();
     if (status.videoId !== this.chatVideoId) {
       this.chatVideoId = status.videoId;
-      this.resetChatView();
+      this.resetChatState();
+      this.paintChat();
     }
     // Re-resolve input after a possible reset
     const text = input.value.trim();
     if (!text || this.chatBusy) return;
 
-    empty?.classList.add('hidden');
-    const userBubble = this.appendChatBubble('user', null);
-    const userBody = userBubble.querySelector<HTMLElement>('.msg-body');
-    if (userBody) userBody.textContent = text;
-
     input.value = '';
     this.onChatInput();
+    this.pushChatMessage('user', text);
 
     const cfg = this.chatConfig();
     const meta = this.chatModelLabel();
     if (!cfg.apiKey.trim() || !cfg.model.trim()) {
-      const note = this.appendChatBubble('note', null);
-      const body = note.querySelector<HTMLElement>('.msg-body');
-      if (body) {
-        body.textContent =
-          'Нужен ключ OpenRouter и выбранная модель: откройте настройки расширения (Babel Fish → «Чат · OpenRouter»), вставьте ключ и нажмите «Обновить список бесплатных моделей».';
-      }
+      this.pushChatMessage(
+        'note',
+        'Нужен ключ OpenRouter и выбранная модель: откройте настройки расширения (Babel Fish → «Чат · OpenRouter»), вставьте ключ и нажмите «Обновить список бесплатных моделей».',
+      );
       return;
     }
 
     this.chatBusy = true;
-    this.onChatInput();
-    const pending = this.appendChatBubble('ai', meta);
-    pending.classList.add('pending');
-    const pendingBody = pending.querySelector<HTMLElement>('.msg-body');
-    if (pendingBody) pendingBody.textContent = 'Думаю…';
+    this.paintChat();
+    const pendingId = this.pushChatMessage('ai', 'Думаю…', meta, true);
 
     const context = this.buildChatContext(text);
     let res: OpenRouterChatResponse | undefined;
@@ -1783,21 +1867,18 @@ export class SummaryPanel {
     }
 
     this.chatBusy = false;
-    pending.classList.remove('pending');
 
     if (res?.ok) {
-      if (pendingBody) pendingBody.textContent = res.answer;
+      this.updateChatMessage(pendingId, { text: res.answer, pending: false });
       this.chatHistory.push({ role: 'user', content: text });
       this.chatHistory.push({ role: 'assistant', content: res.answer });
     } else {
-      pending.classList.remove('ai');
-      pending.classList.add('note');
-      const errText = res?.error ?? 'неизвестная ошибка';
-      if (pendingBody) pendingBody.textContent = `Ошибка: ${errText}`;
+      this.updateChatMessage(pendingId, {
+        text: `Ошибка: ${res?.error ?? 'неизвестная ошибка'}`,
+        role: 'note',
+        pending: false,
+      });
     }
-
-    this.onChatInput();
-    this.scrollChatToBottom();
   }
 
   private isTheaterMode(): boolean {
@@ -1844,6 +1925,7 @@ export class SummaryPanel {
       if (this.sidebarHost) this.sidebarHost.style.display = 'block';
     }
     this.render();
+    this.paintChat();
   }
 
   private ensureSidebarMounted(): void {
@@ -1863,6 +1945,7 @@ export class SummaryPanel {
     if (this.sidebarHost && container.contains(this.sidebarHost)) {
       this.activeShadow = this.sidebarHost.shadowRoot;
       this.mode = 'sidebar';
+      this.paintChat();
       return;
     }
 
@@ -1880,6 +1963,7 @@ export class SummaryPanel {
     this.mode = 'sidebar';
     this.bindEvents(shadow);
     this.render();
+    this.paintChat();
   }
 
   private ensureDrawerMounted(): void {
@@ -1888,6 +1972,7 @@ export class SummaryPanel {
       this.activeShadow = this.drawerHost.shadowRoot;
       this.mode = 'drawer';
       this.render();
+      this.paintChat();
       return;
     }
 
@@ -1906,6 +1991,7 @@ export class SummaryPanel {
     this.mode = 'drawer';
     this.bindEvents(shadow);
     this.render();
+    this.paintChat();
   }
 
   private async probeCachedSummary(videoId: string): Promise<void> {

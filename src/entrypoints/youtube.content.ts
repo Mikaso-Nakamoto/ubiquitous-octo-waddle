@@ -132,6 +132,8 @@ class YouTubeSubtitleController {
   private inFlightChunks = new Map<number, string>();
   private failedChunks = new Map<number, number>();
   private consecutiveRateLimits = 0;
+  /** Gemini free tier: after a 429, hold off starting new chunks until this time */
+  private geminiBlockedUntil = 0;
   private usedYoutubeFallback = false;
 
   private status: PlayerStatusKind = 'idle';
@@ -483,6 +485,7 @@ class YouTubeSubtitleController {
     this.inFlightChunks.clear();
     this.failedChunks.clear();
     this.consecutiveRateLimits = 0;
+    this.geminiBlockedUntil = 0;
     this.usedYoutubeFallback = false;
     this.resolvedModel = undefined;
     this.pendingYoutubeFallbackReqId = null;
@@ -744,6 +747,7 @@ class YouTubeSubtitleController {
     this.translatedChunks.clear();
     this.failedChunks.clear();
     this.consecutiveRateLimits = 0;
+    this.geminiBlockedUntil = 0;
     this.usedYoutubeFallback = false;
     this.resolvedModel = undefined;
 
@@ -799,7 +803,9 @@ class YouTubeSubtitleController {
   }
 
   private getMaxConcurrency(): number {
-    return this.settings.provider === 'lmstudio' ? 1 : 2;
+    return this.settings.provider === 'lmstudio' || this.settings.provider === 'gemini'
+      ? 1
+      : 2;
   }
 
   /**
@@ -843,7 +849,16 @@ class YouTubeSubtitleController {
 
     const maxConc = this.getMaxConcurrency();
     let appliedEnglishFallback = false;
+    const geminiPaused =
+      this.settings.provider === 'gemini' && Date.now() < this.geminiBlockedUntil;
+    if (geminiPaused) {
+      const waitMs = Math.max(1000, this.geminiBlockedUntil - Date.now());
+      this.setStatus('translating', 'Gemini временно ограничил запросы (429): пауза…');
+      this.overlay.setStatusHint('Лимит Gemini: пауза…');
+      window.setTimeout(() => this.scheduleLookahead(), waitMs);
+    }
     for (const chunkIdx of plan) {
+      if (geminiPaused) break;
       if (this.inFlightChunks.size >= maxConc) break;
       const fails = this.failedChunks.get(chunkIdx) ?? 0;
       if (fails >= 3) {
@@ -938,6 +953,17 @@ class YouTubeSubtitleController {
         this.playerMenu.syncFromState();
         this.summaryPanel.onTranscriptUpdated();
       } else if (!response.aborted) {
+        if (response.rateLimited && this.settings.provider === 'gemini') {
+          // Quota exhaustion is transient, not a model failure — never count it
+          // toward the 3-strikes English fallback; pause and retry instead.
+          this.geminiBlockedUntil = Date.now() + 45_000;
+          this.setStatus('translating', 'Gemini временно ограничил запросы (429): пауза ~45 с');
+          this.overlay.setStatusHint('Лимит Gemini: пауза…');
+          // finally { scheduleLookahead() } fires next: sees geminiBlockedUntil
+          // and parks a retry timer instead of burning the 3-strikes budget.
+          return;
+        }
+
         const nextFail = (this.failedChunks.get(chunkIndex) ?? 0) + 1;
         this.failedChunks.set(chunkIndex, nextFail);
 

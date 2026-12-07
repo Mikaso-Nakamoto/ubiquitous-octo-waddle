@@ -605,13 +605,6 @@ const PANEL_CSS = `
   cursor: default;
 }
 
-.composer-hint {
-  margin-top: 5px;
-  font-size: 10.5px;
-  color: #6f6f6f;
-  text-align: center;
-}
-
 /* Model picker popover */
 .model-pop {
   position: absolute;
@@ -729,6 +722,11 @@ const PANEL_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.model-pop-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 .model-refresh {
   width: 22px;
@@ -1576,7 +1574,6 @@ export class SummaryPanel {
   private syncChatChrome(): void {
     const s = this.activeShadow;
     if (!s) return;
-    this.setModelPop(false);
     const label = this.chatModelLabel();
     const cfg = this.chatConfig();
     const nameEl = s.querySelector<HTMLElement>('#sp-model-name');
@@ -1748,7 +1745,7 @@ export class SummaryPanel {
     this.onChatInput();
 
     const cfg = this.chatConfig();
-    const meta = `Babel Fish · ${this.chatModelLabel()}`;
+    const meta = this.chatModelLabel();
     if (!cfg.apiKey.trim() || !cfg.model.trim()) {
       const note = this.appendChatBubble('note', null);
       const body = note.querySelector<HTMLElement>('.msg-body');
@@ -2099,6 +2096,10 @@ export class SummaryPanel {
     shadow.querySelector('#sp-model-refresh')?.addEventListener('click', (e) => {
       e.stopPropagation();
       void this.refreshModelList();
+    });
+    shadow.querySelector('#sp-model-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setModelPop(false);
     });
     shadow.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
@@ -2495,9 +2496,14 @@ export class SummaryPanel {
               <div id="sp-model-pop" class="model-pop hidden" role="listbox" aria-label="Модель чата (OpenRouter)">
                 <div class="model-pop-head">
                   <span>Модель чата · OpenRouter</span>
-                  <button type="button" id="sp-model-refresh" class="model-refresh" title="Обновить список бесплатных моделей" aria-label="Обновить список бесплатных моделей">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-                  </button>
+                  <div class="model-pop-actions">
+                    <button type="button" id="sp-model-refresh" class="model-refresh" title="Обновить список бесплатных моделей" aria-label="Обновить список бесплатных моделей">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                    </button>
+                    <button type="button" id="sp-model-close" class="model-refresh" title="Скрыть список моделей" aria-label="Скрыть список моделей">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div id="sp-model-list" class="model-list"></div>
                 <div id="sp-model-foot" class="model-pop-foot">Список не загружен — нажмите «обновить» справа вверху.</div>
@@ -2514,7 +2520,6 @@ export class SummaryPanel {
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
                 </button>
               </div>
-              <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка</div>
             </div>
           </div>
         </div>

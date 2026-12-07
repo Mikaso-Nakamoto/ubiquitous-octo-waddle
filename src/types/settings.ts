@@ -50,6 +50,8 @@ export interface ExtensionSettings {
   tsTextColor: string;
   /** Timestamp pill background base color (hex; rendered translucent) */
   tsPillBgColor: string;
+  /** Chat model selection (UI skeleton): 'auto' = active model in LM Studio, or an explicit model id */
+  chatModel: string;
   provider: ProviderId;
   lmstudio: LmStudioConfig;
   openai: OpenAiCompatConfig;
@@ -70,6 +72,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   panelEnTextColor: '#a9a9a9',
   tsTextColor: '#3ea6ff',
   tsPillBgColor: '#3ea6ff',
+  chatModel: 'auto',
   provider: 'google',
   lmstudio: {
     baseUrl: 'http://127.0.0.1:1234/v1',

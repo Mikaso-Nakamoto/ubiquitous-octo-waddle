@@ -20,7 +20,7 @@ interface CueWordModel {
   ru?: LineModel;
 }
 
-type PanelTab = 'summary' | 'transcript';
+type PanelTab = 'summary' | 'transcript' | 'chat';
 type HostMode = 'sidebar' | 'drawer';
 
 export interface SummaryPanelCallbacks {
@@ -333,6 +333,373 @@ const PANEL_CSS = `
   min-height: 0;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+
+/* Chat pane */
+.pane-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+.chat-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 8px 6px;
+  max-width: 320px;
+}
+
+.chat-empty-icon {
+  width: 54px;
+  height: 54px;
+  color: #3ea6ff;
+  opacity: 0.9;
+}
+
+.chat-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #f1f1f1;
+}
+
+.chat-empty-sub {
+  font-size: 12px;
+  color: #aaaaaa;
+  line-height: 1.45;
+}
+
+.chat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat-chip {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dcdcdc;
+  border-radius: 14px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.chat-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-msg {
+  max-width: 88%;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #ffe4ae;
+  border-bottom-right-radius: 4px;
+}
+
+.chat-msg.ai {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #ececec;
+  border-bottom-left-radius: 4px;
+}
+
+.chat-msg.note {
+  align-self: flex-start;
+  background: rgba(62, 166, 255, 0.1);
+  border: 1px dashed rgba(62, 166, 255, 0.4);
+  color: #a8d4ff;
+  border-bottom-left-radius: 4px;
+  font-size: 12px;
+}
+
+.msg-meta {
+  display: block;
+  font-size: 10.5px;
+  color: #888888;
+  margin-bottom: 3px;
+}
+
+/* Composer */
+.composer-wrap {
+  position: relative;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 8px 10px 6px;
+  flex-shrink: 0;
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.model-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 8px 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8e8e8;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  max-width: 118px;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.model-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.model-btn-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.model-chev {
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.model-logo {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.model-logo--sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.model-logo--lm {
+  background: linear-gradient(135deg, #4f6df5 0%, #7c3aed 100%);
+}
+
+.model-logo--hy {
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 132px;
+  resize: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f1f1;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 9px 12px;
+  outline: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.chat-input:focus {
+  border-color: #3ea6ff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.chat-input::placeholder {
+  color: #7c7c7c;
+}
+
+.send-btn {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 12px;
+  background: #f59e0b;
+  color: #1a1305;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.send-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.send-btn:hover:not(:disabled) {
+  background: #fbbf24;
+}
+
+.send-btn:disabled {
+  background: rgba(255, 255, 255, 0.1);
+  color: #6b6b6b;
+  cursor: default;
+}
+
+.composer-hint {
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: #6f6f6f;
+  text-align: center;
+}
+
+/* Model picker popover */
+.model-pop {
+  position: absolute;
+  left: 10px;
+  bottom: calc(100% + 4px);
+  width: 272px;
+  max-width: calc(100% - 20px);
+  background: #15151b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  padding: 6px;
+  z-index: 5;
+  transform-origin: bottom left;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms;
+}
+
+.model-pop.hidden {
+  display: none !important;
+}
+
+.model-pop-head {
+  padding: 6px 10px 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #888888;
+}
+
+.model-pop-foot {
+  padding: 8px 10px 4px;
+  font-size: 10.5px;
+  color: #6f6f6f;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  margin-top: 4px;
+}
+
+.model-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #e8e8e8;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.model-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.model-item .model-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.model-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.model-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.model-sub {
+  font-size: 10.5px;
+  color: #8a8a8a;
+  line-height: 1.35;
+}
+
+.model-check {
+  margin-left: auto;
+  color: #f59e0b;
+  font-size: 14px;
+  visibility: hidden;
+  flex-shrink: 0;
+}
+
+.model-item.active .model-check {
+  visibility: visible;
+}
+
+.model-item.active {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.06);
 }
 
 /* Empty & loading states */
@@ -981,10 +1348,105 @@ export class SummaryPanel {
   onExternalSettingsChanged(): void {
     this.applyHighlightColors();
     this.applyPanelColors();
+    this.syncChatChrome();
     if (this.activeTab === 'transcript' && this.isWorkspaceVisible()) {
       this.renderTranscriptControls();
       this.renderTranscriptList();
     }
+  }
+
+  // ---------- Chat (UI skeleton) ----------
+  private getChatModel(): string {
+    return this.callbacks.getSettings().chatModel || 'auto';
+  }
+
+  private chatModelLabel(model: string): string {
+    return model === 'auto' ? 'auto' : model === 'hy-mt2-7b' ? 'HY-MT2-7B' : model;
+  }
+
+  private isModelPopOpen(): boolean {
+    return Boolean(this.activeShadow?.querySelector('#sp-model-pop'));
+  }
+
+  private setModelPop(open: boolean): void {
+    const pop = this.activeShadow?.querySelector<HTMLElement>('#sp-model-pop');
+    const btn = this.activeShadow?.querySelector<HTMLButtonElement>('#sp-model-btn');
+    if (!pop || !btn) return;
+    pop.classList.toggle('hidden', !open);
+    btn.setAttribute('aria-expanded', String(open));
+  }
+
+  private toggleModelPop(): void {
+    const isOpen = !this.activeShadow?.querySelector('#sp-model-pop')?.classList.contains('hidden');
+    this.setModelPop(!isOpen);
+  }
+
+  /** Reflect the current chat model selection in the composer chrome */
+  private syncChatChrome(): void {
+    const s = this.activeShadow;
+    if (!s) return;
+    this.setModelPop(false);
+    const model = this.getChatModel();
+    const label = this.chatModelLabel(model);
+    const nameEl = s.querySelector<HTMLElement>('#sp-model-name');
+    if (nameEl) nameEl.textContent = label;
+    const emptyModel = s.querySelector<HTMLElement>('#sp-chat-empty-model');
+    if (emptyModel) emptyModel.textContent = label;
+    const logo = s.querySelector<HTMLElement>('#sp-model-logo');
+    if (logo) {
+      const isHy = model === 'hy-mt2-7b';
+      logo.classList.toggle('model-logo--hy', isHy);
+      logo.classList.toggle('model-logo--lm', !isHy);
+      const span = logo.querySelector('span');
+      if (span) span.textContent = isHy ? 'HY' : 'LM';
+    }
+    s.querySelectorAll<HTMLButtonElement>('.model-item').forEach((item) => {
+      item.classList.toggle('active', (item.dataset.model ?? 'auto') === model);
+    });
+  }
+
+  private onChatInput(): void {
+    const s = this.activeShadow;
+    const input = s?.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+    const send = s?.querySelector<HTMLButtonElement>('#sp-chat-send');
+    if (!input || !send) return;
+    // Auto-grow up to ~132px
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(132, Math.max(40, input.scrollHeight))}px`;
+    send.disabled = input.value.trim().length === 0;
+  }
+
+  private sendChatMessage(): void {
+    const s = this.activeShadow;
+    const input = s?.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+    const list = s?.querySelector<HTMLElement>('#sp-chat-messages');
+    const empty = s?.querySelector<HTMLElement>('#sp-chat-empty');
+    if (!s || !input || !list) return;
+    const text = input.value.trim();
+    if (!text) return;
+
+    empty?.classList.add('hidden');
+
+    const userBubble = document.createElement('div');
+    userBubble.className = 'chat-msg user';
+    userBubble.textContent = text;
+    list.appendChild(userBubble);
+
+    const note = document.createElement('div');
+    note.className = 'chat-msg note';
+    const meta = document.createElement('span');
+    meta.className = 'msg-meta';
+    meta.textContent = `Babel Fish · ${this.chatModelLabel(this.getChatModel())}`;
+    const body = document.createElement('span');
+    body.textContent = 'Отправка ещё не подключена — это визуальная заготовка интерфейса. В следующем шаге я свяжу чат с вашей LM Studio, и отвечу по конспекту и релевантному транскрипту.';
+    note.append(meta, body);
+    list.appendChild(note);
+
+    input.value = '';
+    this.onChatInput();
+
+    const scroll = s.querySelector<HTMLElement>('#sp-chat-scroll');
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
   }
 
   private isTheaterMode(): boolean {
@@ -1243,6 +1705,55 @@ export class SummaryPanel {
       }
     });
 
+    shadow.querySelector('#sp-tab-chat')?.addEventListener('click', () => {
+      this.activeTab = 'chat';
+      this.render();
+      requestAnimationFrame(() => {
+        const input = shadow.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+        input?.focus();
+      });
+    });
+
+    // Suggestion chips fill the composer
+    shadow.querySelectorAll<HTMLButtonElement>('.chat-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const input = shadow.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+        if (!input) return;
+        input.value = chip.dataset.q ?? '';
+        this.onChatInput();
+        input.focus();
+      });
+    });
+
+    // Composer behavior
+    const input = shadow.querySelector<HTMLTextAreaElement>('#sp-chat-input');
+    input?.addEventListener('input', () => this.onChatInput());
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        this.sendChatMessage();
+      }
+    });
+    shadow.querySelector('#sp-chat-send')?.addEventListener('click', () => this.sendChatMessage());
+
+    // Model picker popover
+    const modelBtn = shadow.querySelector<HTMLButtonElement>('#sp-model-btn');
+    modelBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleModelPop();
+    });
+    shadow.querySelectorAll<HTMLButtonElement>('.model-item').forEach((item) => {
+      item.addEventListener('click', () => {
+        void this.callbacks.updateSettings({ chatModel: item.dataset.model ?? 'auto' });
+        this.setModelPop(false);
+      });
+    });
+    shadow.addEventListener('click', (e) => {
+      if (this.isModelPopOpen() && !(e.target as HTMLElement).closest('.composer-wrap')) {
+        this.setModelPop(false);
+      }
+    });
+
     shadow.querySelector<HTMLInputElement>('#sp-search')?.addEventListener('input', (e) => {
       this.searchQuery = (e.target as HTMLInputElement).value;
       this.renderTranscriptList();
@@ -1307,12 +1818,15 @@ export class SummaryPanel {
       'active',
       this.activeTab === 'transcript',
     );
+    s.querySelector('#sp-tab-chat')?.classList.toggle('active', this.activeTab === 'chat');
     s.querySelector('#sp-pane-summary')?.classList.toggle('hidden', this.activeTab !== 'summary');
     s.querySelector('#sp-pane-transcript')?.classList.toggle(
       'hidden',
       this.activeTab !== 'transcript',
     );
+    s.querySelector('#sp-pane-chat')?.classList.toggle('hidden', this.activeTab !== 'chat');
     this.updateTranscriptTabLabel();
+    this.syncChatChrome();
 
     const showSummaryActions = this.activeTab === 'summary' && Boolean(this.activeSummary);
     const showCopy =
@@ -1536,6 +2050,7 @@ export class SummaryPanel {
           <div class="tabs-bar">
             <button type="button" id="sp-tab-summary" class="tab-btn active">Конспект</button>
             <button type="button" id="sp-tab-transcript" class="tab-btn">Транскрипт</button>
+            <button type="button" id="sp-tab-chat" class="tab-btn">Чат</button>
           </div>
 
           <!-- SUMMARY PANE -->
@@ -1595,6 +2110,64 @@ export class SummaryPanel {
               <button type="button" id="sp-btn-locate" class="icon-btn" title="К текущему моменту">⌖</button>
             </div>
             <div id="sp-tr-list" class="tr-list"></div>
+          </div>
+
+          <!-- CHAT PANE (UI skeleton — sending not wired yet) -->
+          <div id="sp-pane-chat" class="pane-chat hidden">
+            <div id="sp-chat-scroll" class="chat-scroll">
+              <div id="sp-chat-empty" class="chat-empty">
+                <svg class="chat-empty-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                  <path d="M8 14a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v10a6 6 0 0 1-6 6h-9l-8 7v-7h-3a6 6 0 0 1-6-6V14z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" opacity="0.85"/>
+                  <circle cx="18" cy="19" r="1.5" fill="currentColor" opacity="0.85"/>
+                  <circle cx="24" cy="19" r="1.5" fill="currentColor" opacity="0.85"/>
+                  <circle cx="30" cy="19" r="1.5" fill="currentColor" opacity="0.85"/>
+                </svg>
+                <div class="chat-empty-title">Спросите о ролике</div>
+                <div class="chat-empty-sub">Диалог с локальной моделью (LM Studio · <span id="sp-chat-empty-model">auto</span>). Скоро ответит по конспекту и транскрипту видео.</div>
+                <div class="chat-chips">
+                  <button type="button" class="chat-chip" data-q="О чём этот ролик, если коротко?">О чём этот ролик?</button>
+                  <button type="button" class="chat-chip" data-q="Объясни простыми словами самое сложное место в ролике">Объясни сложное место</button>
+                  <button type="button" class="chat-chip" data-q="Какие 5 главных тезисов из этого видео?">5 главных тезисов</button>
+                </div>
+              </div>
+              <div id="sp-chat-messages" class="chat-messages"></div>
+            </div>
+
+            <div id="sp-composer-wrap" class="composer-wrap">
+              <div id="sp-model-pop" class="model-pop hidden" role="listbox" aria-label="Модель чата">
+                <div class="model-pop-head">Модель чата</div>
+                <button type="button" class="model-item" data-model="auto" role="option">
+                  <span class="model-logo model-logo--lm" aria-hidden="true"><span>LM</span></span>
+                  <span class="model-meta">
+                    <span class="model-name">LM Studio · auto</span>
+                    <span class="model-sub">Активная модель на сервере, который указан в движке</span>
+                  </span>
+                  <span class="model-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="model-item" data-model="hy-mt2-7b" role="option">
+                  <span class="model-logo model-logo--hy" aria-hidden="true"><span>HY</span></span>
+                  <span class="model-meta">
+                    <span class="model-name">HY-MT2-7B</span>
+                    <span class="model-sub">Tencent Hunyuan · переводчик, слабее в диалоге</span>
+                  </span>
+                  <span class="model-check" aria-hidden="true">✓</span>
+                </button>
+                <div class="model-pop-foot">Отправка следующей итерацией — сейчас это визуальная заготовка.</div>
+              </div>
+
+              <div class="composer">
+                <button type="button" id="sp-model-btn" class="model-btn" title="Выбрать модель чата" aria-expanded="false" aria-controls="sp-model-pop">
+                  <span id="sp-model-logo" class="model-logo model-logo--lm model-logo--sm" aria-hidden="true"><span>LM</span></span>
+                  <span id="sp-model-name" class="model-btn-text">auto</span>
+                  <svg class="model-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <textarea id="sp-chat-input" class="chat-input" rows="1" placeholder="Спросите о ролике…" aria-label="Сообщение чата"></textarea>
+                <button type="button" id="sp-chat-send" class="send-btn" title="Отправить (Enter)" aria-label="Отправить" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+                </button>
+              </div>
+              <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка</div>
+            </div>
           </div>
         </div>
       </div>

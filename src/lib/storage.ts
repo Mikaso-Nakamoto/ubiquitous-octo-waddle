@@ -63,6 +63,7 @@ function mergeSettings(raw: unknown): ExtensionSettings {
     panelEnTextColor: normalizeHexColor(obj.panelEnTextColor, DEFAULT_SETTINGS.panelEnTextColor),
     tsTextColor: normalizeHexColor(obj.tsTextColor, DEFAULT_SETTINGS.tsTextColor),
     tsPillBgColor: normalizeHexColor(obj.tsPillBgColor, DEFAULT_SETTINGS.tsPillBgColor),
+    chatModel: typeof obj.chatModel === 'string' && obj.chatModel.trim() ? obj.chatModel.trim() : DEFAULT_SETTINGS.chatModel,
     provider:
       obj.provider === 'google' ||
       obj.provider === 'lmstudio' ||

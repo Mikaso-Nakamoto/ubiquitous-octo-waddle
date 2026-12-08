@@ -667,8 +667,9 @@ const PANEL_CSS = `
 .pane-lookup {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 2px 6px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .lu-head {
@@ -676,6 +677,9 @@ const PANEL_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
 .lu-title {
@@ -719,24 +723,33 @@ const PANEL_CSS = `
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.32);
-  margin-bottom: -2px;
+  padding: 8px 12px 4px;
+  flex-shrink: 0;
 }
 
 .lu-history {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 240px;
+  gap: 5px;
+  flex: 1;
+  min-height: 88px;
   overflow-y: auto;
-  padding: 1px;
+  padding: 8px 12px;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 .lu-item {
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 8px;
-  padding: 6px 9px;
+  padding: 5px 10px;
   background: rgba(255, 255, 255, 0.035);
+  transition: background-color 110ms ease;
+}
+
+.lu-item:hover {
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .lu-src {
@@ -749,22 +762,35 @@ const PANEL_CSS = `
 .lu-tgt {
   color: var(--pn-ru, #f1f1f1);
   font-size: 12px;
-  line-height: 1.42;
+  line-height: 1.4;
   word-break: break-word;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .lu-empty {
   color: rgba(255, 255, 255, 0.4);
   font-size: 12px;
   line-height: 1.5;
-  padding: 12px 4px;
+  padding: 18px 16px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.lu-err {
+  margin: 4px 12px 0;
+  flex-shrink: 0;
 }
 
 .lu-composer {
   display: flex;
   gap: 6px;
   align-items: center;
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
 .lu-swap {
@@ -1935,7 +1961,7 @@ export class SummaryPanel {
             <div id="sp-lookup-label" class="lu-label hidden">История</div>
             <div id="sp-lookup-history" class="lu-history"></div>
             <div id="sp-lookup-empty" class="lu-empty">Введите слово или фразу внизу — здесь появится история: сверху оригинал, снизу перевод.</div>
-            <div id="sp-lookup-err" class="notice-err hidden"></div>
+            <div id="sp-lookup-err" class="notice-err lu-err hidden"></div>
             <div class="lu-composer">
               <button type="button" id="sp-lookup-swap" class="lu-swap" title="Поменять направление">EN → RU</button>
               <input type="text" id="sp-lookup-input" class="lu-input" placeholder="Слово или фраза на английском…" maxlength="300" autocomplete="off" spellcheck="false" />

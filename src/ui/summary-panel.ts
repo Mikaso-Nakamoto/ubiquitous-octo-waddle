@@ -40,6 +40,8 @@ export interface SummaryPanelCallbacks {
     text: string,
     sourceLang: 'en' | 'ru',
   ) => Promise<LookupTranslateResponse>;
+  /** Fired whenever the fullscreen drawer opens/closes so the pull tab can reflect state */
+  onEdgeDrawerStateChanged?: () => void;
   updateSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
 }
 
@@ -1044,6 +1046,7 @@ export class SummaryPanel {
   closeDrawer(): void {
     this.drawerOpen = false;
     this.activeShadow?.querySelector('.shell')?.classList.remove('open');
+    this.callbacks.onEdgeDrawerStateChanged?.();
   }
 
   /** Toggles the right-edge (fullscreen) drawer; used by the wall pull tab. */
@@ -1229,6 +1232,7 @@ export class SummaryPanel {
       this.ensureSidebarMounted();
       if (this.sidebarHost) this.sidebarHost.style.display = 'block';
     }
+    this.callbacks.onEdgeDrawerStateChanged?.();
     this.render();
   }
 

@@ -207,6 +207,7 @@ class YouTubeSubtitleController {
           text,
           sourceLang,
         }),
+      onEdgeDrawerStateChanged: () => this.edgeHandle?.refreshOpenState(),
     });
 
     this.edgeHandle = new EdgePullHandle({

@@ -34,6 +34,7 @@ import {
   type RuntimeRequest,
   type TabTranscriptPayload,
   type TabVideoStatus,
+  type LookupTranslateResponse,
   type ThumbnailResponse,
   type TranslateChunkResponse,
 } from '../types/messages';
@@ -200,6 +201,12 @@ class YouTubeSubtitleController {
           forceRefresh,
         });
       },
+      lookupTranslate: (text, sourceLang) =>
+        sendRuntimeMessage<LookupTranslateResponse>({
+          type: 'LOOKUP_TRANSLATE',
+          text,
+          sourceLang,
+        }),
     });
 
     this.edgeHandle = new EdgePullHandle({

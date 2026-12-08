@@ -6,7 +6,7 @@ import {
   formatTranscriptMarkdown,
 } from '../lib/summary';
 import type { MergedCue, VideoSummary } from '../types/captions';
-import type { GenerateSummaryResponse, TabVideoStatus } from '../types/messages';
+import type { GenerateSummaryResponse, LookupTranslateResponse, TabVideoStatus } from '../types/messages';
 import type { ExtensionSettings, SubtitleLang } from '../types/settings';
 import { computeWordTimings, currentWordIndex, type WordTiming } from '../lib/word-timing';
 
@@ -20,7 +20,7 @@ interface CueWordModel {
   ru?: LineModel;
 }
 
-type PanelTab = 'summary' | 'transcript';
+type PanelTab = 'summary' | 'transcript' | 'lookup';
 type HostMode = 'sidebar' | 'drawer';
 
 export interface SummaryPanelCallbacks {
@@ -35,6 +35,11 @@ export interface SummaryPanelCallbacks {
     settings: ExtensionSettings,
   ) => Promise<VideoSummary | null>;
   generateSummary: (forceRefresh: boolean) => Promise<GenerateSummaryResponse>;
+  /** One-shot plain translation for the panel translator (Google gtx, no LLM) */
+  lookupTranslate: (
+    text: string,
+    sourceLang: 'en' | 'ru',
+  ) => Promise<LookupTranslateResponse>;
   updateSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
 }
 
@@ -658,6 +663,167 @@ const PANEL_CSS = `
   font-size: 12.5px;
   color: #aaaaaa;
 }
+
+.pane-lookup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 6px;
+}
+
+.lu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lu-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.lu-clear {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.45);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.lu-clear:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f1f1;
+}
+
+.lu-clear.armed {
+  color: #ff8a80;
+  background: rgba(244, 67, 54, 0.14);
+}
+
+.lu-clear:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+.lu-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.32);
+  margin-bottom: -2px;
+}
+
+.lu-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 1px;
+  overscroll-behavior: contain;
+}
+
+.lu-item {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 6px 9px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.lu-src {
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 11px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.lu-tgt {
+  color: var(--pn-ru, #f1f1f1);
+  font-size: 12px;
+  line-height: 1.42;
+  word-break: break-word;
+  margin-top: 2px;
+}
+
+.lu-empty {
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 12px 4px;
+}
+
+.lu-composer {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.lu-swap {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f1f1f1;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 0 8px;
+  height: 34px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lu-swap:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.lu-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f1f1;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.lu-input:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.lu-send {
+  height: 34px;
+  width: 36px;
+  border: none;
+  border-radius: 8px;
+  background: #3ea6ff;
+  color: #06202e;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lu-send:hover {
+  background: #65b8ff;
+}
+
+.lu-send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 `;
 
 export class SummaryPanel {
@@ -680,6 +846,13 @@ export class SummaryPanel {
   private lastVideoId: string | null = null;
   private lastActiveChapterIdx = -1;
   private lastActiveCueId = -1;
+  private lookupHistory: Array<{ source: string; target: string; sourceLang: 'en' | 'ru' }> = [];
+  private lookupDraft = '';
+  private lookupSourceLang: 'en' | 'ru' = 'en';
+  private lookupPending = false;
+  private lookupError = '';
+  private lookupClearArmed = false;
+  private lookupClearTimer: number | null = null;
 
   private getLangMode(): SubtitleLang {
     return this.callbacks.getSettings().subtitleLang;
@@ -1235,6 +1408,52 @@ export class SummaryPanel {
       this.render();
     });
 
+    shadow.querySelector('#sp-tab-lookup')?.addEventListener('click', () => {
+      this.activeTab = 'lookup';
+      this.render();
+    });
+
+    const lookupInput = shadow.querySelector<HTMLInputElement>('#sp-lookup-input');
+    lookupInput?.addEventListener('input', () => {
+      this.lookupDraft = lookupInput.value;
+    });
+    lookupInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.submitLookup();
+      }
+    });
+    shadow.querySelector('#sp-lookup-send')?.addEventListener('click', () => {
+      void this.submitLookup();
+    });
+    shadow.querySelector('#sp-lookup-swap')?.addEventListener('click', () => {
+      this.lookupSourceLang = this.lookupSourceLang === 'en' ? 'ru' : 'en';
+      this.lookupError = '';
+      this.paintLookupEverywhere();
+    });
+    shadow.querySelector('#sp-lookup-clear')?.addEventListener('click', () => {
+      if (!this.lookupClearArmed) {
+        if (this.lookupHistory.length === 0) return;
+        this.lookupClearArmed = true;
+        if (this.lookupClearTimer !== null) window.clearTimeout(this.lookupClearTimer);
+        this.lookupClearTimer = window.setTimeout(() => {
+          this.lookupClearArmed = false;
+          this.lookupClearTimer = null;
+          this.paintLookupEverywhere();
+        }, 2600);
+        this.paintLookupEverywhere();
+        return;
+      }
+      if (this.lookupClearTimer !== null) {
+        window.clearTimeout(this.lookupClearTimer);
+        this.lookupClearTimer = null;
+      }
+      this.lookupClearArmed = false;
+      this.lookupHistory = [];
+      this.lookupError = '';
+      this.paintLookupEverywhere();
+    });
+
     shadow.querySelector('#sp-tab-transcript')?.addEventListener('click', () => {
       this.activeTab = 'transcript';
       this.render();
@@ -1322,6 +1541,11 @@ export class SummaryPanel {
       'hidden',
       this.activeTab !== 'transcript',
     );
+    s.querySelector('#sp-tab-lookup')?.classList.toggle('active', this.activeTab === 'lookup');
+    s.querySelector('#sp-pane-lookup')?.classList.toggle(
+      'hidden',
+      this.activeTab !== 'lookup',
+    );
     this.updateTranscriptTabLabel();
 
     const showSummaryActions = this.activeTab === 'summary' && Boolean(this.activeSummary);
@@ -1354,7 +1578,101 @@ export class SummaryPanel {
       this.renderTranscriptList();
     }
 
+    this.paintLookupEverywhere();
     this.syncPlaybackTime(this.callbacks.getCurrentTimeSec());
+  }
+
+  private async submitLookup(): Promise<void> {
+    const text = this.lookupDraft.trim();
+    if (!text || this.lookupPending) return;
+    this.lookupPending = true;
+    this.lookupError = '';
+    this.paintLookupEverywhere();
+    try {
+      const res = await this.callbacks.lookupTranslate(text, this.lookupSourceLang);
+      if (res.ok) {
+        const target = res.translation.trim();
+        this.lookupHistory.push({ source: text, target, sourceLang: this.lookupSourceLang });
+        if (this.lookupHistory.length > 100) this.lookupHistory.shift();
+        this.lookupDraft = '';
+      } else {
+        this.lookupError = res.error || 'Google Translate не ответил.';
+      }
+    } catch (err) {
+      this.lookupError =
+        err instanceof Error ? err.message : 'Не удалось связаться с фоновым модулем.';
+    } finally {
+      this.lookupPending = false;
+      this.paintLookupEverywhere();
+    }
+  }
+
+  /** Paint the lookup pane into EVERY mounted shadow host so sidebar ↔ fullscreen drawer stay in sync */
+  private paintLookupEverywhere(): void {
+    if (this.sidebarHost?.shadowRoot) this.paintLookup(this.sidebarHost.shadowRoot);
+    if (this.drawerHost?.shadowRoot) this.paintLookup(this.drawerHost.shadowRoot);
+  }
+
+  private paintLookup(s: ShadowRoot): void {
+    const historyEl = s.querySelector<HTMLElement>('#sp-lookup-history');
+    const labelEl = s.querySelector<HTMLElement>('#sp-lookup-label');
+    const emptyEl = s.querySelector<HTMLElement>('#sp-lookup-empty');
+    const errEl = s.querySelector<HTMLElement>('#sp-lookup-err');
+    const clearBtn = s.querySelector<HTMLButtonElement>('#sp-lookup-clear');
+    const swapBtn = s.querySelector<HTMLButtonElement>('#sp-lookup-swap');
+    const sendBtn = s.querySelector<HTMLButtonElement>('#sp-lookup-send');
+    const input = s.querySelector<HTMLInputElement>('#sp-lookup-input');
+
+    if (input && input.value !== this.lookupDraft) {
+      input.value = this.lookupDraft;
+    }
+    if (swapBtn) {
+      swapBtn.textContent = this.lookupSourceLang === 'en' ? 'EN → RU' : 'RU → EN';
+      swapBtn.title =
+        this.lookupSourceLang === 'en'
+          ? 'Английский → русский. Нажмите, чтобы поменять.'
+          : 'Русский → английский. Нажмите, чтобы поменять.';
+    }
+    if (input) {
+      input.placeholder =
+        this.lookupSourceLang === 'en'
+          ? 'Слово или фраза на английском…'
+          : 'Слово или фраза на русском…';
+    }
+    if (sendBtn) {
+      sendBtn.textContent = this.lookupPending ? '…' : '→';
+      sendBtn.disabled = this.lookupPending;
+    }
+    if (clearBtn) {
+      clearBtn.textContent = this.lookupClearArmed ? 'Точно?' : 'Очистить';
+      clearBtn.classList.toggle('armed', this.lookupClearArmed);
+      clearBtn.disabled = this.lookupHistory.length === 0 && !this.lookupClearArmed;
+    }
+    if (historyEl) {
+      const frag = document.createDocumentFragment();
+      for (const item of this.lookupHistory) {
+        const row = document.createElement('div');
+        row.className = 'lu-item';
+        const srcEl = document.createElement('div');
+        srcEl.className = 'lu-src';
+        srcEl.textContent = item.source;
+        const tgtEl = document.createElement('div');
+        tgtEl.className = 'lu-tgt';
+        tgtEl.textContent = item.target;
+        row.appendChild(srcEl);
+        row.appendChild(tgtEl);
+        frag.appendChild(row);
+      }
+      historyEl.replaceChildren(frag);
+      historyEl.scrollTop = historyEl.scrollHeight;
+    }
+    const hasItems = this.lookupHistory.length > 0;
+    labelEl?.classList.toggle('hidden', !hasItems);
+    emptyEl?.classList.toggle('hidden', hasItems);
+    if (errEl) {
+      errEl.textContent = this.lookupError;
+      errEl.classList.toggle('hidden', !this.lookupError);
+    }
   }
 
   private renderSummaryBody(summary: VideoSummary): void {
@@ -1546,6 +1864,7 @@ export class SummaryPanel {
           <div class="tabs-bar">
             <button type="button" id="sp-tab-summary" class="tab-btn active">Конспект</button>
             <button type="button" id="sp-tab-transcript" class="tab-btn">Транскрипт</button>
+            <button type="button" id="sp-tab-lookup" class="tab-btn">Переводчик</button>
           </div>
 
           <!-- SUMMARY PANE -->
@@ -1605,6 +1924,23 @@ export class SummaryPanel {
               <button type="button" id="sp-btn-locate" class="icon-btn" title="К текущему моменту">⌖</button>
             </div>
             <div id="sp-tr-list" class="tr-list"></div>
+          </div>
+
+          <!-- LOOKUP PANE -->
+          <div id="sp-pane-lookup" class="pane-lookup hidden">
+            <div class="lu-head">
+              <span class="lu-title">Google · Переводчик</span>
+              <button type="button" id="sp-lookup-clear" class="lu-clear" title="Очистить историю">Очистить</button>
+            </div>
+            <div id="sp-lookup-label" class="lu-label hidden">История</div>
+            <div id="sp-lookup-history" class="lu-history"></div>
+            <div id="sp-lookup-empty" class="lu-empty">Введите слово или фразу внизу — здесь появится история: сверху оригинал, снизу перевод.</div>
+            <div id="sp-lookup-err" class="notice-err hidden"></div>
+            <div class="lu-composer">
+              <button type="button" id="sp-lookup-swap" class="lu-swap" title="Поменять направление">EN → RU</button>
+              <input type="text" id="sp-lookup-input" class="lu-input" placeholder="Слово или фраза на английском…" maxlength="300" autocomplete="off" spellcheck="false" />
+              <button type="button" id="sp-lookup-send" class="lu-send" title="Перевести (Enter)">→</button>
+            </div>
           </div>
         </div>
       </div>

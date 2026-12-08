@@ -6,8 +6,9 @@ import {
   type TranslationProvider,
 } from './types';
 
-const GOOGLE_ENDPOINT =
-  'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t';
+function googleEndpoint(sourceLang: 'en' | 'ru', targetLang: 'en' | 'ru'): string {
+  return `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t`;
+}
 
 const MIN_INTERVAL_MS = 350;
 let lastRequestAt = 0;
@@ -39,7 +40,21 @@ async function paceRequest(signal: AbortSignal): Promise<void> {
   lastRequestAt = Date.now();
 }
 
-async function fetchGoogleRaw(text: string, signal: AbortSignal): Promise<string> {
+export function extractGtxText(json: unknown): string {
+  if (!Array.isArray(json) || !Array.isArray(json[0])) {
+    throw new Error('Неожиданный формат ответа Google Translate');
+  }
+  return (json[0] as unknown[])
+    .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+    .join('');
+}
+
+async function fetchGoogleRaw(
+  text: string,
+  signal: AbortSignal,
+  sourceLang: 'en' | 'ru' = 'en',
+  targetLang: 'en' | 'ru' = 'ru',
+): Promise<string> {
   let attempt = 0;
   const maxAttempts = 3;
 
@@ -48,7 +63,7 @@ async function fetchGoogleRaw(text: string, signal: AbortSignal): Promise<string
     await paceRequest(signal);
 
     const body = new URLSearchParams({ q: text }).toString();
-    const res = await fetch(GOOGLE_ENDPOINT, {
+    const res = await fetch(googleEndpoint(sourceLang, targetLang), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -71,16 +86,7 @@ async function fetchGoogleRaw(text: string, signal: AbortSignal): Promise<string
       throw new Error(`Google Translate HTTP ${res.status}`);
     }
 
-    const json = (await res.json()) as unknown[];
-    if (!Array.isArray(json) || !Array.isArray(json[0])) {
-      throw new Error('Неожиданный формат ответа Google Translate');
-    }
-
-    const translated = (json[0] as unknown[])
-      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
-      .join('');
-
-    return translated;
+    return extractGtxText((await res.json()) as unknown);
   }
 
   throw new ProviderRateLimitError('Google Translate не ответил после повторных попыток.');
@@ -203,5 +209,30 @@ export class GoogleTranslateProvider implements TranslationProvider {
         message: err instanceof Error ? err.message : 'Ошибка подключения к Google Translate',
       };
     }
+  }
+}
+
+
+/**
+ * One-shot plain translation through the free gtx endpoint.
+ * Self-aborts after `timeoutMs` so a hung connection doesn't wedge the caller.
+ */
+export async function translatePlainText(
+  text: string,
+  sourceLang: 'en' | 'ru',
+  targetLang: 'en' | 'ru',
+  timeoutMs = 12_000,
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchGoogleRaw(text, controller.signal, sourceLang, targetLang);
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error('Google Translate не ответил вовремя. Проверьте сеть.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }

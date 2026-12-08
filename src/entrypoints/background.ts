@@ -14,12 +14,14 @@ import {
   ProviderRateLimitError,
   type TranslationProvider,
 } from '../lib/providers';
+import { translatePlainText } from '../lib/providers/google-translate';
 import { getModelKeyForSettings } from '../lib/storage';
 import { buildTimestampedTranscript } from '../lib/summary';
 import type { VideoSummary } from '../types/captions';
 import type {
   GenerateSummaryResponse,
   HealthCheckResponse,
+  LookupTranslateResponse,
   RuntimeRequest,
   ThumbnailResponse,
   TranslateChunkResponse,
@@ -30,6 +32,39 @@ interface ActiveRequestEntry {
   controller: AbortController;
   tabId: number;
   videoId: string;
+}
+
+/** In-memory LRU for panel lookups — repeats of the same word shouldn't re-hit the network */
+const lookupLru = new Map<string, string>();
+const LOOKUP_LRU_MAX = 200;
+
+async function handleLookupTranslate(
+  req: Extract<RuntimeRequest, { type: 'LOOKUP_TRANSLATE' }>,
+): Promise<LookupTranslateResponse> {
+  const text = req.text.trim().slice(0, 500);
+  if (!text) return { ok: false, error: 'Пустой запрос.' };
+  const sourceLang = req.sourceLang === 'ru' ? 'ru' : 'en';
+  const targetLang = sourceLang === 'en' ? 'ru' : 'en';
+  const key = `${sourceLang}:${text.toLowerCase()}`;
+  const cached = lookupLru.get(key);
+  if (cached !== undefined) {
+    lookupLru.delete(key);
+    lookupLru.set(key, cached);
+    return { ok: true, translation: cached };
+  }
+  try {
+    const translation = await translatePlainText(text, sourceLang, targetLang);
+    lookupLru.set(key, translation);
+    if (lookupLru.size > LOOKUP_LRU_MAX) {
+      lookupLru.delete(lookupLru.keys().next().value as string);
+    }
+    return { ok: true, translation };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Google Translate не ответил.',
+    };
+  }
 }
 
 async function resolveModelKey(
@@ -180,6 +215,9 @@ export default defineBackground({
 
           case 'PING':
             return Promise.resolve({ ok: true });
+
+          case 'LOOKUP_TRANSLATE':
+            return handleLookupTranslate(req);
 
           default:
             return undefined;

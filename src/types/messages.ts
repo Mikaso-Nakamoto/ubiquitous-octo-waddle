@@ -167,6 +167,12 @@ export type RuntimeRequest =
   | {
       /** Keep-alive ping for long-running work (event page/service worker lifetime) */
       type: 'PING';
+    }
+  | {
+      /** Panel one-shot lookup: free Google gtx endpoint, no LLM involved */
+      type: 'LOOKUP_TRANSLATE';
+      text: string;
+      sourceLang: 'en' | 'ru';
     };
 
 export type GenerateSummaryResponse =
@@ -200,6 +206,16 @@ export interface HealthCheckResponse {
   models?: string[];
   resolvedModel?: string;
 }
+
+export type LookupTranslateResponse =
+  | {
+      ok: true;
+      translation: string;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
 
 export type ThumbnailResponse =
   | {

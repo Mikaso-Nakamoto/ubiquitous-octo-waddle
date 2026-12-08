@@ -11,7 +11,7 @@ export default defineConfig({
       name: 'Babel Fish',
       short_name: 'Babel Fish',
       description:
-        'Потоковый перевод субтитров YouTube (EN→RU) и AI-конспект видео с таймкодами для Zen Browser.',
+        'Потоковый перевод субтитров YouTube (EN→RU) и AI-конспект видео с таймкодами. Firefox MV3 (Zen, LibreWolf, Firefox).',
       version: '0.1.1',
       icons: {
         16: 'icon/16.png',

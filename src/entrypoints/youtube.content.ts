@@ -400,6 +400,12 @@ class YouTubeSubtitleController {
       prev.gemini.model !== next.gemini.model ||
       prev.gemini.apiKey !== next.gemini.apiKey;
 
+    // The Google gtx cache is namespaced per target language, so switching
+    // RU↔UA↔BE must re-bind too. LLM legs ignore translationTarget — no re-bind there.
+    const retranslateNeeded =
+      providerChanged ||
+      (prev.translationTarget !== next.translationTarget && next.provider === 'google');
+
     if (!this.currentVideoId) return;
 
     if (!next.enabled) {
@@ -418,12 +424,12 @@ class YouTubeSubtitleController {
       this.startRenderLoop();
       if (this.cues.length > 0) {
         this.overlay.setNativeCaptionsHidden(true);
-        if (providerChanged) {
+        if (retranslateNeeded) {
           void this.rebindChunksForCurrentProvider();
         } else {
           this.setStatus(
             this.translatedChunks.size > 0 ? 'ready' : 'translating',
-            this.translatedChunks.size > 0 ? 'Русские субтитры активны' : 'Перевод...',
+            this.translatedChunks.size > 0 ? this.readyStatusMessage() : 'Перевод...',
           );
           this.scheduleLookahead();
         }
@@ -433,7 +439,7 @@ class YouTubeSubtitleController {
       return;
     }
 
-    if (providerChanged && this.cues.length > 0) {
+    if (retranslateNeeded && this.cues.length > 0) {
       void this.rebindChunksForCurrentProvider();
     }
   }
@@ -817,6 +823,18 @@ class YouTubeSubtitleController {
       : 2;
   }
 
+  /** Target-aware status line for the ready state (Google: RU/UA/BE, LLM legs: RU) */
+  private readyStatusMessage(): string {
+    const s = this.settings;
+    if (s.provider === 'google' && s.translationTarget === 'uk') {
+      return 'Украинские субтитры активны';
+    }
+    if (s.provider === 'google' && s.translationTarget === 'be') {
+      return 'Белорусские субтитры активны';
+    }
+    return 'Русские субтитры активны';
+  }
+
   /**
    * Last-resort degradation: fill cues of a chunk that never got a Russian translation
    * with the English source text, so subtitles never disappear entirely.
@@ -891,7 +909,7 @@ class YouTubeSubtitleController {
       }
     } else if (this.translatedChunks.size > 0) {
       this.overlay.setStatusHint('');
-      this.setStatus('ready', 'Русские субтитры активны');
+      this.setStatus('ready', this.readyStatusMessage());
     }
   }
 

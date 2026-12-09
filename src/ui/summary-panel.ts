@@ -1501,6 +1501,17 @@ export class SummaryPanel {
       void this.callbacks.updateSettings({ subtitleLang: 'ru' });
     });
 
+    // Google Translate only: one click switches the translation language itself
+    // (not just the view) — gtx cache is namespaced per target, so this re-binds.
+    shadow.querySelectorAll<HTMLButtonElement>('.target-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.target;
+        if (target === 'ru' || target === 'uk' || target === 'be') {
+          void this.callbacks.updateSettings({ translationTarget: target, subtitleLang: 'ru' });
+        }
+      });
+    });
+
     shadow.querySelector('#sp-lang-en')?.addEventListener('click', () => {
       void this.callbacks.updateSettings({ subtitleLang: 'en' });
     });
@@ -1789,13 +1800,28 @@ export class SummaryPanel {
     const s = this.activeShadow;
     if (!s) return;
     const mode = this.getLangMode();
-    const target = this.callbacks.getSettings().translationTarget;
+    const settings = this.callbacks.getSettings();
+    // LLM providers ignore translationTarget (always Russian) — only Google gets the UA/BE switcher
+    const isGoogle = settings.provider === 'google';
+    const target = isGoogle ? settings.translationTarget : 'ru';
     const targetShort = target === 'uk' ? 'UA' : target === 'be' ? 'BE' : 'RU';
+    const targetNameRu = target === 'uk' ? 'украинский' : target === 'be' ? 'белорусский' : 'русский';
     const ruBtn = s.querySelector<HTMLButtonElement>('#sp-lang-ru');
-    if (ruBtn) ruBtn.textContent = targetShort;
+    if (ruBtn) {
+      ruBtn.textContent = targetShort;
+      ruBtn.classList.toggle('hidden', isGoogle);
+      ruBtn.classList.toggle('active', !isGoogle && mode === 'ru');
+    }
+    s.querySelectorAll<HTMLButtonElement>('.target-opt').forEach((btn) => {
+      const t = btn.dataset.target;
+      btn.classList.toggle('hidden', !isGoogle);
+      btn.classList.toggle('active', isGoogle && mode === 'ru' && t === target);
+    });
     const bothBtn = s.querySelector<HTMLButtonElement>('#sp-lang-both');
-    if (bothBtn) bothBtn.title = target === 'ru' ? 'Оба языка: английский приглушенно, русский белым' : `Оба языка: английский приглушенно, ${target === 'uk' ? 'украинский' : 'белорусский'} белым`;
-    s.querySelector('#sp-lang-ru')?.classList.toggle('active', mode === 'ru');
+    if (bothBtn) {
+      bothBtn.textContent = `${targetShort}/EN`;
+      bothBtn.title = `Оба языка: английский приглушенно, ${targetNameRu} белым`;
+    }
     s.querySelector('#sp-lang-en')?.classList.toggle('active', mode === 'en');
     s.querySelector('#sp-lang-both')?.classList.toggle('active', mode === 'both');
   }
@@ -1961,6 +1987,9 @@ export class SummaryPanel {
               <input type="search" id="sp-search" class="search-input" placeholder="Поиск по транскрипту" />
               <div class="lang-toggle">
                 <button type="button" id="sp-lang-ru" class="lang-opt active">RU</button>
+                <button type="button" class="lang-opt target-opt hidden" data-target="ru" title="Перевод на русский (Google Translate)">RU</button>
+                <button type="button" class="lang-opt target-opt hidden" data-target="uk" title="Перевод на украинский (Google Translate)">UA</button>
+                <button type="button" class="lang-opt target-opt hidden" data-target="be" title="Перевод на белорусский (Google Translate)">BE</button>
                 <button type="button" id="sp-lang-en" class="lang-opt">EN</button>
                 <button type="button" id="sp-lang-both" class="lang-opt" title="Оба языка: английский приглушенно, русский белым">RU/EN</button>
               </div>

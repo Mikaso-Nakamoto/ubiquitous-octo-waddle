@@ -135,6 +135,8 @@ class YouTubeSubtitleController {
   private consecutiveRateLimits = 0;
   /** Gemini free tier: after a 429, hold off starting new chunks until this time */
   private geminiBlockedUntil = 0;
+  /** Google gtx free tier is aggressively limited: after repeated 429s, hold off new chunks until this time */
+  private googleBlockedUntil = 0;
   private usedYoutubeFallback = false;
 
   private status: PlayerStatusKind = 'idle';
@@ -501,6 +503,7 @@ class YouTubeSubtitleController {
     this.failedChunks.clear();
     this.consecutiveRateLimits = 0;
     this.geminiBlockedUntil = 0;
+    this.googleBlockedUntil = 0;
     this.usedYoutubeFallback = false;
     this.resolvedModel = undefined;
     this.pendingYoutubeFallbackReqId = null;
@@ -763,6 +766,7 @@ class YouTubeSubtitleController {
     this.failedChunks.clear();
     this.consecutiveRateLimits = 0;
     this.geminiBlockedUntil = 0;
+    this.googleBlockedUntil = 0;
     this.usedYoutubeFallback = false;
     this.resolvedModel = undefined;
 
@@ -878,14 +882,22 @@ class YouTubeSubtitleController {
     let appliedEnglishFallback = false;
     const geminiPaused =
       this.settings.provider === 'gemini' && Date.now() < this.geminiBlockedUntil;
-    if (geminiPaused) {
-      const waitMs = Math.max(1000, this.geminiBlockedUntil - Date.now());
-      this.setStatus('translating', 'Gemini временно ограничил запросы (429): пауза…');
-      this.overlay.setStatusHint('Лимит Gemini: пауза…');
+    const googlePaused =
+      this.settings.provider === 'google' && Date.now() < this.googleBlockedUntil;
+    if (geminiPaused || googlePaused) {
+      const until = geminiPaused ? this.geminiBlockedUntil : this.googleBlockedUntil;
+      const waitMs = Math.max(1000, until - Date.now());
+      if (geminiPaused) {
+        this.setStatus('translating', 'Gemini временно ограничил запросы (429): пауза…');
+        this.overlay.setStatusHint('Лимит Gemini: пауза…');
+      } else {
+        this.setStatus('translating', 'Google Translate временно ограничил запросы (429): пауза…');
+        this.overlay.setStatusHint('Лимит Google: пауза…');
+      }
       window.setTimeout(() => this.scheduleLookahead(), waitMs);
     }
     for (const chunkIdx of plan) {
-      if (geminiPaused) break;
+      if (geminiPaused || googlePaused) break;
       if (this.inFlightChunks.size >= maxConc) break;
       const fails = this.failedChunks.get(chunkIdx) ?? 0;
       if (fails >= 3) {
@@ -991,13 +1003,28 @@ class YouTubeSubtitleController {
           return;
         }
 
-        const nextFail = (this.failedChunks.get(chunkIndex) ?? 0) + 1;
-        this.failedChunks.set(chunkIndex, nextFail);
+        // 429 from Google is transient quota, not a model failure — do NOT count it
+        // toward the 3-strikes English fallback; back off and retry instead.
+        const isGoogleRateLimit =
+          response.rateLimited && this.settings.provider === 'google';
+        if (!isGoogleRateLimit) {
+          const nextFail = (this.failedChunks.get(chunkIndex) ?? 0) + 1;
+          this.failedChunks.set(chunkIndex, nextFail);
+        }
 
-        if (response.rateLimited && this.settings.provider === 'google') {
+        if (isGoogleRateLimit) {
           this.consecutiveRateLimits++;
           if (this.consecutiveRateLimits >= 3) {
-            this.handleGoogleRateLimitExceeded();
+            this.consecutiveRateLimits = 0;
+            if (this.settings.translationTarget === 'ru') {
+              // Russian keeps the YouTube auto-translate escape hatch
+              this.handleGoogleRateLimitExceeded();
+            } else {
+              // UA/BE have no fallback language — pause and self-heal once the limit lifts
+              this.googleBlockedUntil = Date.now() + 60_000;
+              this.setStatus('translating', 'Google временно ограничил запросы (429): пауза ~60 с');
+              this.overlay.setStatusHint('Лимит Google: пауза…');
+            }
             return;
           }
         }
@@ -1023,6 +1050,15 @@ class YouTubeSubtitleController {
   }
 
   private handleGoogleRateLimitExceeded(): void {
+    if (this.settings.provider === 'google' && this.settings.translationTarget !== 'ru') {
+      // UA/BE have no Russian YouTube fallback — never swap languages silently
+      this.setStatus(
+        'error',
+        'Google Translate ограничил запросы (429). Для украинского/белорусского резервного перевода нет — подождите минуту и попробуйте снова, либо вернитесь на русский.',
+      );
+      this.overlay.setStatusHint('Лимит Google · для UA/BE резерва нет');
+      return;
+    }
     if (this.currentMeta?.supportsYoutubeRuAutoTranslate && this.capturedEnglishUrl) {
       const reqId = `ytru_${Date.now()}`;
       this.pendingYoutubeFallbackReqId = reqId;
@@ -1048,6 +1084,16 @@ class YouTubeSubtitleController {
   ): void {
     if (msg.requestId !== this.pendingYoutubeFallbackReqId) return;
     this.pendingYoutubeFallbackReqId = null;
+
+    if (this.settings.provider !== 'google' || this.settings.translationTarget !== 'ru') {
+      // Target changed while the Russian fallback was in flight — discard it.
+      this.setStatus(
+        'error',
+        'Резервный перевод YouTube доступен только на русском — подождите минуту и попробуйте снова.',
+      );
+      this.overlay.setStatusHint('Лимит Google · резерв только на русском');
+      return;
+    }
 
     if (!msg.ok || !msg.body) {
       this.setStatus(

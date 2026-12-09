@@ -203,7 +203,7 @@ export class GoogleTranslateProvider implements TranslationProvider {
       const timeout = setTimeout(() => controller.abort(), 8000);
       signal?.addEventListener('abort', () => controller.abort(), { once: true });
 
-      const out = await fetchGoogleRaw('Hello world', controller.signal);
+      const out = await fetchGoogleRaw('Hello world', controller.signal, 'en', this.target);
       clearTimeout(timeout);
 
       return {

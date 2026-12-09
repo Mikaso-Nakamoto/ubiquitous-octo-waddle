@@ -1657,7 +1657,7 @@ export class SummaryPanel {
       input.value = this.lookupDraft;
     }
     const target = this.callbacks.getSettings().translationTarget;
-    const targetShort = target === 'uk' ? 'UK' : target === 'be' ? 'BE' : 'RU';
+    const targetShort = target === 'uk' ? 'UA' : target === 'be' ? 'BE' : 'RU';
     const targetGenitive = target === 'uk' ? 'украинском' : target === 'be' ? 'белорусском' : 'русском';
     if (swapBtn) {
       swapBtn.textContent = this.lookupSourceLang === 'en' ? `EN → ${targetShort}` : `${targetShort} → EN`;

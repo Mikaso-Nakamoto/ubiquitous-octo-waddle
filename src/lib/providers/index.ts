@@ -15,7 +15,7 @@ export function createProvider(settings: ExtensionSettings): TranslationProvider
       return new GeminiProvider(settings.gemini);
     case 'google':
     default:
-      return new GoogleTranslateProvider();
+      return new GoogleTranslateProvider(settings.translationTarget);
   }
 }
 

@@ -206,6 +206,7 @@ class YouTubeSubtitleController {
           type: 'LOOKUP_TRANSLATE',
           text,
           sourceLang,
+          targetLang: this.settings.translationTarget,
         }),
       onEdgeDrawerStateChanged: () => this.edgeHandle?.refreshOpenState(),
     });

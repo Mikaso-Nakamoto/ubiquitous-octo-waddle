@@ -1656,18 +1656,25 @@ export class SummaryPanel {
     if (input && input.value !== this.lookupDraft) {
       input.value = this.lookupDraft;
     }
+    const target = this.callbacks.getSettings().translationTarget;
+    const targetShort = target === 'uk' ? 'UK' : target === 'be' ? 'BE' : 'RU';
+    const targetGenitive = target === 'uk' ? 'украинском' : target === 'be' ? 'белорусском' : 'русском';
     if (swapBtn) {
-      swapBtn.textContent = this.lookupSourceLang === 'en' ? 'EN → RU' : 'RU → EN';
+      swapBtn.textContent = this.lookupSourceLang === 'en' ? `EN → ${targetShort}` : `${targetShort} → EN`;
       swapBtn.title =
         this.lookupSourceLang === 'en'
-          ? 'Английский → русский. Нажмите, чтобы поменять.'
-          : 'Русский → английский. Нажмите, чтобы поменять.';
+          ? `Английский → ${targetGenitive}. Нажмите, чтобы поменять.`
+          : `${targetGenitive === 'русском' ? 'Русский' : targetGenitive === 'украинском' ? 'Украинский' : 'Белорусский'} → английский. Нажмите, чтобы поменять.`;
     }
     if (input) {
       input.placeholder =
         this.lookupSourceLang === 'en'
           ? 'Слово или фраза на английском…'
-          : 'Слово или фраза на русском…';
+          : target === 'uk'
+            ? 'Слово или фраза на украинском…'
+            : target === 'be'
+              ? 'Слово или фраза на белорусском…'
+              : 'Слово или фраза на русском…';
     }
     if (sendBtn) {
       sendBtn.textContent = this.lookupPending ? '…' : '→';
@@ -1782,6 +1789,12 @@ export class SummaryPanel {
     const s = this.activeShadow;
     if (!s) return;
     const mode = this.getLangMode();
+    const target = this.callbacks.getSettings().translationTarget;
+    const targetShort = target === 'uk' ? 'UA' : target === 'be' ? 'BE' : 'RU';
+    const ruBtn = s.querySelector<HTMLButtonElement>('#sp-lang-ru');
+    if (ruBtn) ruBtn.textContent = targetShort;
+    const bothBtn = s.querySelector<HTMLButtonElement>('#sp-lang-both');
+    if (bothBtn) bothBtn.title = target === 'ru' ? 'Оба языка: английский приглушенно, русский белым' : `Оба языка: английский приглушенно, ${target === 'uk' ? 'украинский' : 'белорусский'} белым`;
     s.querySelector('#sp-lang-ru')?.classList.toggle('active', mode === 'ru');
     s.querySelector('#sp-lang-en')?.classList.toggle('active', mode === 'en');
     s.querySelector('#sp-lang-both')?.classList.toggle('active', mode === 'both');

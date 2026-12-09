@@ -173,6 +173,7 @@ export type RuntimeRequest =
       type: 'LOOKUP_TRANSLATE';
       text: string;
       sourceLang: 'en' | 'ru';
+      targetLang: 'ru' | 'uk' | 'be';
     };
 
 export type GenerateSummaryResponse =

@@ -87,6 +87,8 @@ async function initPopup(): Promise<void> {
   // Engine
   const btnEngineBack = $<HTMLButtonElement>('btn-engine-back');
   const providerSelect = $<HTMLSelectElement>('provider-select');
+  const targetLang = $<HTMLSelectElement>('target-lang');
+  const targetHint = $<HTMLDivElement>('target-hint');
   const panelLmStudio = $<HTMLDivElement>('panel-lmstudio');
   const panelOpenAi = $<HTMLDivElement>('panel-openai');
   const panelGemini = $<HTMLDivElement>('panel-gemini');
@@ -100,6 +102,13 @@ async function initPopup(): Promise<void> {
   const gemModel = $<HTMLInputElement>('gem-model');
   const btnTest = $<HTMLButtonElement>('btn-test');
   const testResult = $<HTMLDivElement>('test-result');
+
+  const updateTargetHint = () => {
+    targetHint.classList.toggle(
+      'hidden',
+      targetLang.value === 'ru' || providerSelect.value === 'google',
+    );
+  };
 
   // Summary
   const sumVideoTitle = $<HTMLDivElement>('sum-video-title');
@@ -187,6 +196,8 @@ async function initPopup(): Promise<void> {
     gemModel.value = s.gemini.model;
 
     syncEnginePanels(s.provider);
+    targetLang.value = s.translationTarget ?? 'ru';
+    updateTargetHint();
     syncHeroAndSummary();
   };
 
@@ -230,9 +241,18 @@ async function initPopup(): Promise<void> {
   providerSelect.addEventListener('change', async () => {
     const provider = providerSelect.value as ProviderId;
     syncEnginePanels(provider);
+    updateTargetHint();
     settings = await saveSettings({ provider });
     syncHeroAndSummary();
     void refreshTabStatus();
+  });
+
+  targetLang.addEventListener('change', async () => {
+    updateTargetHint();
+    settings = await saveSettings({
+      translationTarget: targetLang.value as 'ru' | 'uk' | 'be',
+    });
+    syncHeroAndSummary();
   });
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;

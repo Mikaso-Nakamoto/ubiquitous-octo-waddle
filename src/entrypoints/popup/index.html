@@ -184,6 +184,13 @@
           <option value="gemini">Google Gemini API</option>
         </select>
 
+        <select id="target-lang" class="zen-input" title="Целевой язык перевода для Google-движка. LLM-движки (LM Studio / OpenAI / Gemini) всегда переводят на русский.">
+          <option value="ru">Перевод: Русский</option>
+          <option value="uk">Перевод: Українська</option>
+          <option value="be">Перевод: Беларуская</option>
+        </select>
+        <div id="target-hint" class="inline-notice hidden">Для украинского и белорусского используется только Google Translate — выбранный LLM-движок продолжит отдавать русский.</div>
+
         <div id="panel-lmstudio" class="engine-fields hidden">
           <input
             type="url"

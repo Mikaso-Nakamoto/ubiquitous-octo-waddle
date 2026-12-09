@@ -6,7 +6,9 @@ import {
   type TranslationProvider,
 } from './types';
 
-function googleEndpoint(sourceLang: 'en' | 'ru', targetLang: 'en' | 'ru'): string {
+export type GtxLang = 'en' | 'ru' | 'uk' | 'be';
+
+function googleEndpoint(sourceLang: GtxLang, targetLang: GtxLang): string {
   return `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t`;
 }
 
@@ -52,8 +54,8 @@ export function extractGtxText(json: unknown): string {
 async function fetchGoogleRaw(
   text: string,
   signal: AbortSignal,
-  sourceLang: 'en' | 'ru' = 'en',
-  targetLang: 'en' | 'ru' = 'ru',
+  sourceLang: GtxLang = 'en',
+  targetLang: GtxLang = 'ru',
 ): Promise<string> {
   let attempt = 0;
   const maxAttempts = 3;
@@ -133,6 +135,11 @@ export function parseMarkedBatch(
 
 export class GoogleTranslateProvider implements TranslationProvider {
   readonly id = 'google';
+  private readonly target: GtxLang;
+
+  constructor(target: GtxLang = 'ru') {
+    this.target = target === 'uk' || target === 'be' ? target : 'ru';
+  }
 
   async translateBatch(
     input: TranslationBatchInput,
@@ -144,7 +151,7 @@ export class GoogleTranslateProvider implements TranslationProvider {
 
     // Try batched translation with numeric markers first
     const joined = buildMarkedBatch(input.items);
-    const raw = await fetchGoogleRaw(joined, signal);
+    const raw = await fetchGoogleRaw(joined, signal, 'en', this.target);
     const parsed = parseMarkedBatch(raw, input.items);
 
     if (parsed) {
@@ -182,7 +189,7 @@ export class GoogleTranslateProvider implements TranslationProvider {
     }
 
     // Single item
-    const single = await fetchGoogleRaw(input.items[0].text, signal);
+    const single = await fetchGoogleRaw(input.items[0].text, signal, 'en', this.target);
     return {
       translations: {
         [input.items[0].id]: single.trim() || input.items[0].text,
@@ -219,8 +226,8 @@ export class GoogleTranslateProvider implements TranslationProvider {
  */
 export async function translatePlainText(
   text: string,
-  sourceLang: 'en' | 'ru',
-  targetLang: 'en' | 'ru',
+  sourceLang: GtxLang,
+  targetLang: GtxLang,
   timeoutMs = 12_000,
 ): Promise<string> {
   const controller = new AbortController();

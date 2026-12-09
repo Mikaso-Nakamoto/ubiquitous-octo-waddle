@@ -38,7 +38,11 @@ function parseSubtitlePosition(raw: unknown): SubtitlePosition | null {
   };
 }
 
-function mergeSettings(raw: unknown): ExtensionSettings {
+function parseTargetLang(v: unknown): 'ru' | 'uk' | 'be' {
+  return v === 'uk' || v === 'be' ? v : 'ru';
+}
+
+export function mergeSettings(raw: unknown): ExtensionSettings {
   if (!raw || typeof raw !== 'object') {
     return structuredClone(DEFAULT_SETTINGS);
   }
@@ -50,6 +54,7 @@ function mergeSettings(raw: unknown): ExtensionSettings {
         ? Math.min(1, Math.max(0, obj.bgOpacity))
         : DEFAULT_SETTINGS.bgOpacity,
     subtitleLang: parseSubtitleLang(obj.subtitleLang),
+    translationTarget: parseTargetLang(obj.translationTarget),
     subtitlePosition: parseSubtitlePosition(obj.subtitlePosition),
     wordHighlight: parseWordHighlight(obj.wordHighlight),
     enHighlightColor: normalizeHexColor(obj.enHighlightColor, DEFAULT_SETTINGS.enHighlightColor),

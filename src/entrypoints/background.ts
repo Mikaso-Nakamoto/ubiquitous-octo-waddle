@@ -44,8 +44,9 @@ async function handleLookupTranslate(
   const text = req.text.trim().slice(0, 500);
   if (!text) return { ok: false, error: 'Пустой запрос.' };
   const sourceLang = req.sourceLang === 'ru' ? 'ru' : 'en';
-  const targetLang = sourceLang === 'en' ? 'ru' : 'en';
-  const key = `${sourceLang}:${text.toLowerCase()}`;
+  const target = req.targetLang === 'uk' || req.targetLang === 'be' ? req.targetLang : 'ru';
+  const targetLang = sourceLang === 'en' ? target : 'en';
+  const key = `${sourceLang}->${targetLang}:${text.toLowerCase()}`;
   const cached = lookupLru.get(key);
   if (cached !== undefined) {
     lookupLru.delete(key);
@@ -263,8 +264,12 @@ async function handleTranslateChunk(
   });
 
   try {
-    // Resolve real model key first (so LM Studio `auto` isolates caches per loaded model)
-    const modelKey = await resolveModelKey(req.settings, provider, controller.signal);
+    // Resolve real model key first (so LM Studio `auto` isolates caches per loaded model);
+    // for Google Translate the cache is namespaced by TARGET language (ru/uk/be share the endpoint)
+    const modelKey =
+      req.settings.provider === 'google'
+        ? `google:${req.settings.translationTarget}`
+        : await resolveModelKey(req.settings, provider, controller.signal);
     const cacheKey = makeVideoCacheKey(
       req.videoId,
       req.trackKey,

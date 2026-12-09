@@ -1,4 +1,5 @@
 export type ProviderId = 'google' | 'lmstudio' | 'openai' | 'gemini';
+export type TargetLang = 'ru' | 'uk' | 'be';
 export type SubtitleLang = 'ru' | 'en' | 'both';
 /** Which language row(s) the current-word highlight applies to in the transcript panel */
 export type WordHighlightMode = 'both' | 'en' | 'ru' | 'off';
@@ -30,6 +31,8 @@ export interface ExtensionSettings {
   bgOpacity: number;
   /** Language shown in the bottom subtitles AND in the transcript panel: ru | en | both (RU+EN parallel) */
   subtitleLang: SubtitleLang;
+  /** Target language for translation. Only the Google Translate provider honors non-'ru' values (LLM legs stay Russian) */
+  translationTarget: TargetLang;
   /** Custom subtitle block position (user-dragged); null = default bottom-center */
   subtitlePosition: SubtitlePosition | null;
   /** Word highlight in the transcript: both rows / English row only / Russian row only / off */
@@ -60,6 +63,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
   bgOpacity: 0.75,
   subtitleLang: 'ru',
+  translationTarget: 'ru',
   subtitlePosition: null,
   wordHighlight: 'both',
   enHighlightColor: '#ffd54f',

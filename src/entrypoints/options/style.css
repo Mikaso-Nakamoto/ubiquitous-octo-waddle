@@ -1,14 +1,14 @@
 /* Оформление · тёмная «премиум»-страница: стекло, свечение, живой предпросмотр. */
 :root {
   color-scheme: dark;
-  --bg: #0e0f13;
+  --bg: #000000;
   --surface: #15171d;
   --surface-2: #1a1d24;
   --edge: rgba(255, 255, 255, 0.08);
   --edge-strong: rgba(255, 255, 255, 0.16);
-  --text: #f3f4f6;
-  --muted: #9aa0ab;
-  --soft: #cdd1d8;
+  --text: #ffffff;
+  --muted: #ffffff;
+  --soft: #ffffff;
   --amber: #f59e0b;
   --amber-soft: rgba(245, 158, 11, 0.14);
   --amber-edge: rgba(245, 158, 11, 0.42);
@@ -34,21 +34,7 @@ body {
 
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 4px; }
 
-/* Ambient background: два мягких свечения, тёмная основа */
-.bg-fx {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(60% 45% at 12% -5%, rgba(245, 158, 11, 0.13) 0%, transparent 60%),
-    radial-gradient(55% 45% at 100% 105%, rgba(62, 166, 255, 0.1) 0%, transparent 60%),
-    radial-gradient(40% 35% at 85% -10%, rgba(168, 85, 247, 0.09) 0%, transparent 65%);
-}
-
 .page {
-  position: relative;
-  z-index: 1;
   max-width: 1180px;
   margin: 0 auto;
   padding: 34px 30px 48px;
@@ -82,10 +68,7 @@ body {
   font-size: 24px;
   font-weight: 650;
   letter-spacing: -0.02em;
-  background: linear-gradient(180deg, #ffffff 30%, #b9bcc4 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #ffffff;
 }
 
 .hero-sub { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
@@ -313,11 +296,11 @@ body {
 
 .row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .row-label { font-weight: 600; font-size: 12.5px; color: var(--soft); }
-.row-meta { font-size: 12px; color: var(--amber); font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+.row-meta { font-size: 12px; color: #ffffff; font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Consolas, monospace; }
 
 .flat-row input[type="range"] {
   width: 100%;
-  accent-color: var(--amber);
+  accent-color: #ffffff;
   cursor: pointer;
   height: 22px;
 }
@@ -362,7 +345,7 @@ body {
 .tr-line.tr-ru .w.hl { background: color-mix(in srgb, var(--wh-ru) 32%, transparent); color: var(--wh-ru); }
 
 .pv-foot { margin: 10px 2px 2px; font-size: 11px; color: var(--muted); }
-.pv-foot-accent { color: var(--amber); font-weight: 650; }
+.pv-foot-accent { color: #ffffff; font-weight: 700; }
 
 /* ---------- Stage: «кадр видео» для секций 02 и 03 ---------- */
 .pv-stage {

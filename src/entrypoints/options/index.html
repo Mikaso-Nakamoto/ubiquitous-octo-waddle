@@ -27,8 +27,7 @@
       </header>
 
       <!-- 01 · Подсветка слова -->
-      <section class="card split" id="sec-highlight">
-        <div class="split-controls">
+      <section class="card" id="sec-highlight">
           <div class="card-head">
             <span class="chip">01</span>
             <div>
@@ -72,22 +71,7 @@
             </label>
           </div>
 
-          <div id="hl-colors" class="color-list"></div>
-        </div>
-
-        <div class="split-preview">
-          <div class="pv-shell pv-transcript" id="pv-transcript-shell">
-            <div class="pv-titlebar"><span class="pv-dot pv-dot-live"></span>Транскрипт · предпросмотр</div>
-            <div class="pv-row">
-              <span class="ts-pill">05:26</span>
-              <div class="tr-stack">
-                <div class="tr-line tr-en" id="pv-en"></div>
-                <div class="tr-line tr-ru" id="pv-ru"></div>
-              </div>
-            </div>
-            <div class="pv-foot">Режим: <span id="pv-mode-name" class="pv-foot-accent">Оба языка</span></div>
-          </div>
-        </div>
+          <div id="hl-colors" class="color-list color-list-wide"></div>
       </section>
 
       <!-- 02 · Окно панели -->
@@ -135,8 +119,9 @@
 
               <div class="pv-view" id="pvview-transcript" role="tabpanel" aria-labelledby="pvtab-transcript" hidden>
                 <div class="pv-tr-row"><span class="ts-pill">00:12</span><div class="tr-stack"><div class="tr-line tr-en">Let's now examine what generative AI can</div><div class="tr-line">Давай теперь посмотрим, что генеративный ИИ может</div></div></div>
-                <div class="pv-tr-row pv-current"><span class="ts-pill">00:15</span><div class="tr-stack"><div class="tr-line tr-en">and cannot do.</div><div class="tr-line">и чего не может.</div></div></div>
+                <div class="pv-tr-row pv-current"><span class="ts-pill">05:26</span><div class="tr-stack"><div class="tr-line tr-en" id="pv-en"></div><div class="tr-line tr-ru" id="pv-ru"></div></div></div>
                 <div class="pv-tr-row"><span class="ts-pill">00:16</span><div class="tr-stack"><div class="tr-line tr-en">Focusing on LLM such as…</div><div class="tr-line">Фокусируясь на LLM вроде…</div></div></div>
+                <div class="pv-foot">Режим: <span id="pv-mode-name" class="pv-foot-accent">Оба языка</span></div>
               </div>
 
               <div class="pv-view" id="pvview-lookup" role="tabpanel" aria-labelledby="pvtab-lookup" hidden>

@@ -186,7 +186,9 @@ body {
 .color-reset:hover { color: var(--text); border-color: var(--edge-strong); }
 
 /* ---------- Mode cards ---------- */
-.mode-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.mode-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 14px; }
+
+.color-list-wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
 
 .mode-card {
   display: flex;
@@ -323,31 +325,6 @@ body {
 /* ---------- Previews: общие ---------- */
 .split-preview { display: flex; justify-content: center; min-width: 0; }
 
-.pv-titlebar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-family: ui-monospace, "SF Mono", Consolas, monospace;
-  color: var(--muted);
-  margin-bottom: 10px;
-}
-
-.pv-dot-live {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--amber);
-  animation: pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5); }
-  55% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0); }
-}
-
 .ts-pill {
   flex: 0 0 auto;
   font-size: 10.5px;
@@ -360,28 +337,6 @@ body {
 }
 
 /* ---------- Превью 01: транскрипт ---------- */
-.pv-shell {
-  width: 100%;
-  max-width: 390px;
-  background: var(--pn-panel-bg, rgba(15, 15, 19, 0.92));
-  border: 1px solid var(--edge-strong);
-  border-radius: 14px;
-  padding: 13px 14px;
-  backdrop-filter: blur(10px) saturate(1.15);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  transition: background-color 220ms ease;
-}
-
-.pv-row {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 11px;
-  padding: 11px 12px;
-}
-
 .tr-stack { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 
 .tr-line {
@@ -406,7 +361,7 @@ body {
 .tr-line.tr-en .w.hl { background: color-mix(in srgb, var(--wh-en) 32%, transparent); color: var(--wh-en); }
 .tr-line.tr-ru .w.hl { background: color-mix(in srgb, var(--wh-ru) 32%, transparent); color: var(--wh-ru); }
 
-.pv-foot { margin: 11px 2px 0; font-size: 11px; color: var(--muted); }
+.pv-foot { margin: 10px 2px 2px; font-size: 11px; color: var(--muted); }
 .pv-foot-accent { color: var(--amber); font-weight: 650; }
 
 /* ---------- Stage: «кадр видео» для секций 02 и 03 ---------- */

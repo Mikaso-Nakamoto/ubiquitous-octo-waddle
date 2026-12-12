@@ -1,15 +1,19 @@
+/* Оформление · направление D «монохром» — плоский чёрно-белый дизайн, один янтарный акцент.
+   Без градиентов, без свечений, скругления 4px, границы 1px. Layout не менялся. */
 :root {
   color-scheme: dark;
-  --bg: #17171b;
-  --surface: rgba(255, 255, 255, 0.06);
-  --surface-hover: rgba(255, 255, 255, 0.1);
-  --edge: rgba(255, 255, 255, 0.08);
-  --text: #f3f3f4;
-  --muted: rgba(243, 243, 244, 0.6);
-  --soft: rgba(243, 243, 244, 0.8);
+  --bg: #0a0a0b;
+  --surface: #131315;
+  --surface-2: #1b1b1e;
+  --edge: #2a2a30;
+  --edge-strong: #3a3a41;
+  --text: #f4f4f5;
+  --muted: #8e8e96;
+  --soft: #d4d4d8;
   --amber: #f59e0b;
+  --amber-ink: #0a0a0b;
   --ok: #4ade80;
-  --err: #f87171;
+  --err: #ff6b5e;
 }
 
 * { box-sizing: border-box; }
@@ -25,46 +29,57 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection { background: var(--amber); color: var(--amber-ink); }
+
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 2px; }
+
 .page {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 36px 28px 56px;
+  padding: 34px 28px 52px;
   display: flex;
   flex-direction: column;
   gap: 22px;
 }
 
-/* Header */
+/* Header — жёсткая линия под ним */
 .hero {
   display: flex;
   align-items: center;
   gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
 }
 
 .hero-icon {
   width: 56px;
   height: 56px;
-  border-radius: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--edge-strong);
+  background: #050505;
 }
 
 .hero h1 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 .hero-sub {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
 }
 
-/* Two-column layout: controls left, sticky preview right */
+/* Two-column layout: controls left, sticky preview right (раскладка прежняя) */
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 18px;
+  gap: 16px;
   align-items: start;
 }
 
@@ -73,21 +88,36 @@ body {
   .preview-col { position: static !important; }
 }
 
-.controls { display: flex; flex-direction: column; gap: 18px; }
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  counter-reset: sec;
+}
 
 .card {
   background: var(--surface);
   border: 1px solid var(--edge);
-  border-radius: 14px;
-  padding: 18px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  padding: 16px;
 }
 
+/* Нумерация секций 01/02/03 — в духе D, без правки разметки */
 .card h2 {
   margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
   color: var(--text);
+}
+
+.card h2::before {
+  counter-increment: sec;
+  content: "0" counter(sec) " / ";
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .hint {
@@ -96,30 +126,30 @@ body {
   font-size: 12px;
 }
 
-/* Mode cards */
+/* Mode cards — квадратные маркеры */
 .mode-list { display: flex; flex-direction: column; gap: 8px; }
 
 .mode-card {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 14px;
+  padding: 11px 13px;
   border: 1px solid var(--edge);
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+  background: var(--surface-2);
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-.mode-card:hover { background: var(--surface-hover); }
+.mode-card:hover { border-color: var(--edge-strong); }
 
 .mode-card input {
   appearance: none;
   flex: 0 0 auto;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  border: 1px solid var(--edge-strong);
   background: transparent;
   display: grid;
   place-items: center;
@@ -128,9 +158,9 @@ body {
 
 .mode-card input::after {
   content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
   background: var(--amber);
   transform: scale(0);
   transition: transform 130ms ease;
@@ -140,12 +170,12 @@ body {
 .mode-card input:checked::after { transform: scale(1); }
 
 .mode-card:has(input:checked) {
-  border-color: rgba(245, 158, 11, 0.55);
-  background: rgba(245, 158, 11, 0.08);
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.07);
 }
 
 .mode-body { display: flex; flex-direction: column; gap: 1px; }
-.mode-name { font-weight: 600; font-size: 13px; }
+.mode-name { font-weight: 650; font-size: 13px; letter-spacing: -0.005em; }
 .mode-desc { color: var(--muted); font-size: 11.5px; }
 
 /* Color rows */
@@ -155,22 +185,22 @@ body {
   gap: 12px;
   padding: 10px 12px;
   border: 1px solid var(--edge);
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+  background: var(--surface-2);
 }
 
 .color-row + .color-row { margin-top: 10px; }
 
 .swatch {
   position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 10px;
-  border: 1px solid var(--edge);
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  border: 1px solid var(--edge-strong);
   overflow: hidden;
   flex: 0 0 auto;
   cursor: pointer;
-  background: conic-gradient(#555 0 25%, #888 0 50%, #555 0 75%, #888 0);
+  background: conic-gradient(#555 0 25%, #888 0 50%, #555 0 75%, #888 0); /* шахматка — функциональная, не декор */
 }
 
 .swatch input[type="color"] {
@@ -192,53 +222,58 @@ body {
 }
 
 .color-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.color-name { font-weight: 600; font-size: 12px; color: var(--soft); }
+.color-name { font-weight: 650; font-size: 11px; color: var(--soft); text-transform: uppercase; letter-spacing: 0.08em; }
 
 .hex {
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
   font-size: 12px;
   color: var(--text);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--bg);
   border: 1px solid var(--edge);
-  border-radius: 7px;
+  border-radius: 4px;
   padding: 5px 8px;
-  width: 96px;
+  width: 104px;
   outline: none;
   transition: border-color 120ms ease;
 }
 
-.hex:focus { border-color: rgba(245, 158, 11, 0.6); }
+.hex:focus { border-color: var(--amber); }
 .hex.invalid { border-color: var(--err); }
 
 .ghost-btn {
   margin-left: auto;
   background: transparent;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--edge-strong);
   color: var(--soft);
-  border-radius: 8px;
-  font-size: 11.5px;
-  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 7px 12px;
   cursor: pointer;
-  transition: background-color 120ms ease;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 
-.ghost-btn:hover { background: var(--surface-hover); }
+.ghost-btn:hover { background: var(--text); color: var(--amber-ink); border-color: var(--text); }
 
 .danger-link {
   align-self: flex-start;
   background: transparent;
-  border: none;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
   cursor: pointer;
-  padding: 4px 2px;
-  text-decoration: underline;
-  text-decoration-style: dotted;
+  padding: 8px 12px;
 }
 
-.danger-link:hover { color: var(--err); }
+.danger-link:hover { color: var(--err); border-color: var(--err); }
 
-/* Preview */
+/* Preview column */
 .preview-col {
   position: sticky;
   top: 24px;
@@ -257,9 +292,10 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 10.5px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.16em;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
   color: var(--muted);
   margin-bottom: 12px;
 }
@@ -267,27 +303,28 @@ body {
 .preview-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 6px rgba(74, 222, 128, 0.7);
+  border-radius: 0;
+  background: var(--amber);
 }
 
 .preview-row {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
+  background: #0d0d0f;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
   padding: 10px 12px;
 }
 
 .ts-pill {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 10.5px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
   color: #9ecbff;
-  background: rgba(158, 203, 255, 0.12);
-  border-radius: 6px;
+  background: rgba(158, 203, 255, 0.1);
+  border: 1px solid rgba(158, 203, 255, 0.25);
+  border-radius: 2px;
   padding: 2px 7px;
   margin-top: 1px;
 }
@@ -308,7 +345,7 @@ body {
 }
 
 .tr-line .w {
-  border-radius: 3px;
+  border-radius: 0;
   padding: 0 1px;
   transition: color 90ms ease, background-color 90ms ease;
 }
@@ -329,25 +366,27 @@ body {
   font-size: 11.5px;
 }
 
-.footnote { color: var(--muted); font-size: 11.5px; margin: 0 4px; }
+.footnote { color: var(--muted); font-size: 11.5px; margin: 2px 4px; font-family: ui-monospace, "SF Mono", Consolas, monospace; }
 
 .saved-flash {
   align-self: flex-start;
   margin: 0 4px;
-  font-size: 11.5px;
-  color: var(--ok);
+  font-size: 11px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--amber);
   opacity: 0;
-  transform: translateY(2px);
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 140ms ease;
 }
 
-.saved-flash.show { opacity: 1; transform: translateY(0); }
+.saved-flash.show { opacity: 1; }
 
 /* Slider rows */
 .flat-row {
   border: 1px solid var(--edge);
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+  background: var(--surface-2);
   padding: 10px 12px;
   margin-bottom: 10px;
 }
@@ -360,8 +399,8 @@ body {
   margin-bottom: 6px;
 }
 
-.row-label { font-weight: 600; font-size: 12.5px; color: var(--soft); }
-.row-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row-label { font-weight: 650; font-size: 11px; color: var(--soft); text-transform: uppercase; letter-spacing: 0.08em; }
+.row-meta { font-size: 12px; color: var(--amber); font-family: ui-monospace, "SF Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
 
 .flat-row input[type="range"] {
   width: 100%;
@@ -371,7 +410,7 @@ body {
 
 .color-list { display: flex; flex-direction: column; gap: 10px; }
 
-/* Transcript preview now mimics the real panel window */
+/* Preview «Конспект» — имитирует реальное окно панели */
 .preview-card {
   --pn-panel-bg: rgba(13, 13, 17, 0.88);
   --pn-ru: #f1f1f1;
@@ -379,7 +418,7 @@ body {
   --pn-ts-text: #3ea6ff;
   --pn-ts-bg: rgba(62, 166, 255, 0.2);
   background: var(--pn-panel-bg);
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: var(--edge-strong);
 }
 
 .preview-card .tr-line { color: var(--pn-ru); }
@@ -388,18 +427,17 @@ body {
 .preview-card .ts-pill {
   color: var(--pn-ts-text);
   background: var(--pn-ts-bg);
+  border: none;
 }
 
-/* Subtitle preview stage */
+/* Subtitle preview — плоская «декорация кадра», без градиентов */
 .subtitle-preview { margin-top: 0; }
 
 .pv-stage {
-  border-radius: 10px;
+  border-radius: 4px;
   border: 1px solid var(--edge);
-  padding: 28px 12px 18px;
-  background:
-    radial-gradient(120% 160% at 70% 15%, #4a5a6b 0%, transparent 55%),
-    linear-gradient(160deg, #2e3947 0%, #1a212b 100%);
+  padding: 30px 12px 20px;
+  background: #1b1b1e;
   display: flex;
   justify-content: center;
 }
@@ -408,7 +446,7 @@ body {
   max-width: 100%;
   text-align: center;
   padding: 5px 12px;
-  border-radius: 4px;
+  border-radius: 2px;
   background: rgba(8, 8, 8, 0.75);
   white-space: normal;
 }

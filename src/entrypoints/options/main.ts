@@ -68,7 +68,8 @@ const colorRows: Array<{
 
 function buildColorRow(def: ColorRowDef): void {
   const row = document.createElement('div');
-  row.className = 'color-row';
+  row.className = 'crow';
+  row.dataset.flash = def.key;
 
   const swatch = document.createElement('label');
   swatch.className = 'swatch';
@@ -235,11 +236,24 @@ function activateTranscriptPreview(): void {
   if (tab instanceof HTMLButtonElement) activatePvTab(tab, false);
 }
 
+/** Подцветка изменяемых частей: flash на всех элементах с data-flash */
+function flashChanged(keys: string[]): void {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-flash]')) {
+    const list = (el.dataset.flash ?? '').split(/\s+/);
+    if (!keys.some((k) => list.includes(k))) continue;
+    el.classList.remove('flash');
+    void el.offsetWidth; // перезапуск анимации
+    el.classList.add('flash');
+  }
+}
+
 async function setAndSave(patch: Partial<ExtensionSettings>): Promise<void> {
   settings = await saveSettings(patch);
   syncForm();
   flashSaved();
-  if (Object.keys(patch).some((k) => TRANSCRIPT_KEYS.has(k))) {
+  const keys = Object.keys(patch);
+  flashChanged(keys);
+  if (keys.some((k) => TRANSCRIPT_KEYS.has(k))) {
     activateTranscriptPreview();
   }
 }

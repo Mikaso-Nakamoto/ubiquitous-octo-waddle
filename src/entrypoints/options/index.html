@@ -119,17 +119,31 @@
                 <span class="pv-window-title">✦ Конспект видео</span>
                 <span class="pv-window-md">MD</span>
               </div>
-              <div class="pv-tabs">
-                <span class="pv-tab pv-tab-active">Конспект</span>
-                <span class="pv-tab">Транскрипт</span>
-                <span class="pv-tab">Переводчик</span>
+              <div class="pv-tabs" role="tablist" aria-label="Вкладки превью">
+                <button type="button" class="pv-tab pv-tab-active" role="tab" id="pvtab-summary" aria-selected="true" aria-controls="pvview-summary">Конспект</button>
+                <button type="button" class="pv-tab" role="tab" id="pvtab-transcript" aria-selected="false" aria-controls="pvview-transcript" tabindex="-1">Транскрипт</button>
+                <button type="button" class="pv-tab" role="tab" id="pvtab-lookup" aria-selected="false" aria-controls="pvview-lookup" tabindex="-1">Переводчик</button>
               </div>
-              <div class="pv-summary">
-                <div class="pv-summary-title" id="pvw-title">AI Fluency: Framework &amp; Foundations</div>
+
+              <div class="pv-view active" id="pvview-summary" role="tabpanel" aria-labelledby="pvtab-summary">
+                <div class="pv-summary-title">AI Fluency: Framework &amp; Foundations</div>
                 <div class="pv-takeaway"><span class="pv-tick">▸</span> ИИ способен на многое — и не может ничего без человека</div>
                 <div class="pv-takeaway"><span class="pv-tick">▸</span> Знакомство с новым коллегой, а не замена старому</div>
                 <div class="pv-chapter"><span class="ts-pill">00:16</span><span class="pv-chapter-text">Focusing on LLM such as…</span></div>
                 <div class="pv-chapter"><span class="ts-pill">00:18</span><span class="pv-chapter-text">Claude — like meeting a colleague</span></div>
+              </div>
+
+              <div class="pv-view" id="pvview-transcript" role="tabpanel" aria-labelledby="pvtab-transcript" hidden>
+                <div class="pv-tr-row"><span class="ts-pill">00:12</span><div class="tr-stack"><div class="tr-line tr-en">Let's now examine what generative AI can</div><div class="tr-line">Давай теперь посмотрим, что генеративный ИИ может</div></div></div>
+                <div class="pv-tr-row pv-current"><span class="ts-pill">00:15</span><div class="tr-stack"><div class="tr-line tr-en">and cannot do.</div><div class="tr-line">и чего не может.</div></div></div>
+                <div class="pv-tr-row"><span class="ts-pill">00:16</span><div class="tr-stack"><div class="tr-line tr-en">Focusing on LLM such as…</div><div class="tr-line">Фокусируясь на LLM вроде…</div></div></div>
+              </div>
+
+              <div class="pv-view" id="pvview-lookup" role="tabpanel" aria-labelledby="pvtab-lookup" hidden>
+                <div class="pv-lookup-head"><span>GOOGLE · ПЕРЕВОДЧИК</span><span class="pv-swap">EN → RU</span></div>
+                <div class="pv-lookup-item"><div class="pv-lookup-src">generative</div><div class="pv-lookup-tgt">генеративный</div></div>
+                <div class="pv-lookup-item"><div class="pv-lookup-src">colleague</div><div class="pv-lookup-tgt">коллега</div></div>
+                <div class="pv-composer"><span class="pv-composer-placeholder">Слово или фраза на английском…</span><span class="pv-composer-arrow">→</span></div>
               </div>
             </div>
           </div>

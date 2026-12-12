@@ -293,6 +293,38 @@ resetAll.addEventListener('click', () =>
   }),
 );
 
+// ---------- Preview tabs (демо-панель «Конспект / Транскрипт / Переводчик») ----------
+const pvTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.pv-tab'));
+
+function activatePvTab(target: HTMLButtonElement, focus = true): void {
+  for (const tab of pvTabs) {
+    const selected = tab === target;
+    tab.classList.toggle('pv-tab-active', selected);
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    const view = document.getElementById(tab.getAttribute('aria-controls') ?? '');
+    if (view) {
+      view.classList.toggle('active', selected);
+      view.hidden = !selected;
+    }
+  }
+  if (focus) target.focus();
+}
+
+pvTabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => activatePvTab(tab, false));
+  tab.addEventListener('keydown', (e) => {
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % pvTabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + pvTabs.length) % pvTabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = pvTabs.length - 1;
+    if (next === -1) return;
+    e.preventDefault();
+    activatePvTab(pvTabs[next], true);
+  });
+});
+
 // ---------- Animation loop ----------
 function startPreview(): void {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

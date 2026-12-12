@@ -19,91 +19,97 @@
 
       <h1>Оформление</h1>
 
-      <h2>Подсветка слова</h2>
-      <p>Пока видео играет, в панели «Транскрипт» подсвечивается произнесённое слово. Предпросмотр справа открывается сам при изменении этих настроек.</p>
-      <ul class="plain-list" role="radiogroup" aria-label="Режим подсветки">
-        <li><label class="opt"><input type="radio" name="wh-mode" value="both" /> <b>Оба языка</b> — горят английская и русская строки</label></li>
-        <li><label class="opt"><input type="radio" name="wh-mode" value="en" /> <b>Только английский</b> — горит произносимое слово</label></li>
-        <li><label class="opt"><input type="radio" name="wh-mode" value="ru" /> <b>Только русский</b> — горит слово в русской строке</label></li>
-        <li><label class="opt"><input type="radio" name="wh-mode" value="off" /> <b>Выключено</b> — без подсветки</label></li>
-      </ul>
-      <div id="hl-colors"></div>
+      <div class="cols">
+        <div class="controls">
+          <h2>Подсветка слова</h2>
+          <p>Пока видео играет, в панели «Транскрипт» подсвечивается произнесённое слово. Предпросмотр справа открывается сам при изменении этих настроек.</p>
+          <ul class="plain-list" role="radiogroup" aria-label="Режим подсветки">
+            <li><label class="opt"><input type="radio" name="wh-mode" value="both" /> <b>Оба языка</b> — горят английская и русская строки</label></li>
+            <li><label class="opt"><input type="radio" name="wh-mode" value="en" /> <b>Только английский</b> — горит произносимое слово</label></li>
+            <li><label class="opt"><input type="radio" name="wh-mode" value="ru" /> <b>Только русский</b> — горит слово в русской строке</label></li>
+            <li><label class="opt"><input type="radio" name="wh-mode" value="off" /> <b>Выключено</b> — без подсветки</label></li>
+          </ul>
+          <div id="hl-colors"></div>
 
-      <hr />
+          <hr />
 
-      <h2>Окно «Конспект»</h2>
-      <p>Выдвижная панель на странице видео. Изменения текста, подсветки и тайм-кодов сразу видны на вкладке «Транскрипт» в предпросмотре справа.</p>
+          <h2>Окно «Конспект»</h2>
+          <p>Выдвижная панель на странице видео. Изменения текста, подсветки и тайм-кодов сразу видны на вкладке «Транскрипт» в предпросмотре справа.</p>
 
-      <figure class="thumb" id="fig-panel" data-flash="wordHighlight enHighlightColor ruHighlightColor panelBgColor panelBgOpacity panelRuTextColor panelEnTextColor tsTextColor tsPillBgColor">
-        <div class="pv-window" id="pv-window">
-          <div class="pv-window-head">
-            <span class="pv-window-title">✦ Конспект видео</span>
-            <span class="pv-window-md">MD</span>
-          </div>
-          <div class="pv-tabs" role="tablist" aria-label="Вкладки предпросмотра">
-            <button type="button" class="pv-tab pv-tab-active" role="tab" id="pvtab-summary" aria-selected="true" aria-controls="pvview-summary">Конспект</button>
-            <button type="button" class="pv-tab" role="tab" id="pvtab-transcript" aria-selected="false" aria-controls="pvview-transcript" tabindex="-1">Транскрипт</button>
-            <button type="button" class="pv-tab" role="tab" id="pvtab-lookup" aria-selected="false" aria-controls="pvview-lookup" tabindex="-1">Переводчик</button>
+          <div class="slider-row" data-flash="panelBgOpacity">
+            <div class="row-top">
+              <label class="row-label" for="panel-opacity-range">Непрозрачность фона окна</label>
+              <span id="panel-opacity-value" class="row-meta">88%</span>
+            </div>
+            <input type="range" id="panel-opacity-range" min="20" max="100" step="1" value="88" />
           </div>
 
-          <div class="pv-view active" id="pvview-summary" role="tabpanel" aria-labelledby="pvtab-summary">
-            <div class="pv-summary-title">AI Fluency: Framework &amp; Foundations</div>
-            <div class="pv-takeaway"><span class="pv-tick">▸</span> ИИ способен на многое — и не может ничего без человека</div>
-            <div class="pv-takeaway"><span class="pv-tick">▸</span> Знакомство с новым коллегой, а не замена старому</div>
-            <div class="pv-chapter"><span class="ts-pill">00:16</span><span class="pv-chapter-text">Focusing on LLM such as…</span></div>
-            <div class="pv-chapter"><span class="ts-pill">00:18</span><span class="pv-chapter-text">Claude — like meeting a colleague</span></div>
-          </div>
+          <div id="panel-colors"></div>
 
-          <div class="pv-view" id="pvview-transcript" role="tabpanel" aria-labelledby="pvtab-transcript" hidden>
-            <div class="pv-tr-row"><span class="ts-pill">00:12</span><div class="tr-stack"><div class="tr-line tr-en">Let's now examine what generative AI can</div><div class="tr-line">Давай теперь посмотрим, что генеративный ИИ может</div></div></div>
-            <div class="pv-tr-row pv-current"><span class="ts-pill">05:26</span><div class="tr-stack"><div class="tr-line tr-en" id="pv-en"></div><div class="tr-line tr-ru" id="pv-ru"></div></div></div>
-            <div class="pv-tr-row"><span class="ts-pill">00:16</span><div class="tr-stack"><div class="tr-line tr-en">Focusing on LLM such as…</div><div class="tr-line">Фокусируясь на LLM вроде…</div></div></div>
-            <div class="pv-foot">Режим: <span id="pv-mode-name">Оба языка</span></div>
-          </div>
+          <hr />
 
-          <div class="pv-view" id="pvview-lookup" role="tabpanel" aria-labelledby="pvtab-lookup" hidden>
-            <div class="pv-lookup-head"><span>GOOGLE · ПЕРЕВОДЧИК</span><span class="pv-swap">EN → RU</span></div>
-            <div class="pv-lookup-item"><div class="pv-lookup-src">generative</div><div class="pv-lookup-tgt">генеративный</div></div>
-            <div class="pv-lookup-item"><div class="pv-lookup-src">colleague</div><div class="pv-lookup-tgt">коллега</div></div>
-            <div class="pv-composer"><span class="pv-composer-placeholder">Слово или фраза на английском…</span><span class="pv-composer-arrow">→</span></div>
+          <h2>Субтитры</h2>
+          <p>Нижняя подложка под текстом субтитров на видео. Положение меняется перетаскиванием прямо на плеере.</p>
+
+          <div class="slider-row" data-flash="bgOpacity">
+            <div class="row-top">
+              <label class="row-label" for="subs-opacity-range">Подложка субтитров</label>
+              <span id="subs-opacity-value" class="row-meta">75%</span>
+            </div>
+            <input type="range" id="subs-opacity-range" min="0" max="100" step="5" value="75" />
           </div>
+          <p><button type="button" class="btn" id="reset-subs-pos">Вернуть субтитры вниз по центру</button></p>
         </div>
-        <figcaption>Предпросмотр: окно «Конспект» на странице видео</figcaption>
-      </figure>
 
-      <div class="slider-row" data-flash="panelBgOpacity">
-        <div class="row-top">
-          <label class="row-label" for="panel-opacity-range">Непрозрачность фона окна</label>
-          <span id="panel-opacity-value" class="row-meta">88%</span>
-        </div>
-        <input type="range" id="panel-opacity-range" min="20" max="100" step="1" value="88" />
+        <aside class="previews" aria-label="Предпросмотр оформления">
+          <figure class="preview-figure" id="fig-panel" data-flash="wordHighlight enHighlightColor ruHighlightColor panelBgColor panelBgOpacity panelRuTextColor panelEnTextColor tsTextColor tsPillBgColor">
+            <div class="pv-window" id="pv-window">
+              <div class="pv-window-head">
+                <span class="pv-window-title">✦ Конспект видео</span>
+                <span class="pv-window-md">MD</span>
+              </div>
+              <div class="pv-tabs" role="tablist" aria-label="Вкладки предпросмотра">
+                <button type="button" class="pv-tab pv-tab-active" role="tab" id="pvtab-summary" aria-selected="true" aria-controls="pvview-summary">Конспект</button>
+                <button type="button" class="pv-tab" role="tab" id="pvtab-transcript" aria-selected="false" aria-controls="pvview-transcript" tabindex="-1">Транскрипт</button>
+                <button type="button" class="pv-tab" role="tab" id="pvtab-lookup" aria-selected="false" aria-controls="pvview-lookup" tabindex="-1">Переводчик</button>
+              </div>
+
+              <div class="pv-view active" id="pvview-summary" role="tabpanel" aria-labelledby="pvtab-summary">
+                <div class="pv-summary-title">AI Fluency: Framework &amp; Foundations</div>
+                <div class="pv-takeaway"><span class="pv-tick">▸</span> ИИ способен на многое — и не может ничего без человека</div>
+                <div class="pv-takeaway"><span class="pv-tick">▸</span> Знакомство с новым коллегой, а не замена старому</div>
+                <div class="pv-chapter"><span class="ts-pill">00:16</span><span class="pv-chapter-text">Focusing on LLM such as…</span></div>
+                <div class="pv-chapter"><span class="ts-pill">00:18</span><span class="pv-chapter-text">Claude — like meeting a colleague</span></div>
+              </div>
+
+              <div class="pv-view" id="pvview-transcript" role="tabpanel" aria-labelledby="pvtab-transcript" hidden>
+                <div class="pv-tr-row"><span class="ts-pill">00:12</span><div class="tr-stack"><div class="tr-line tr-en">Let's now examine what generative AI can</div><div class="tr-line">Давай теперь посмотрим, что генеративный ИИ может</div></div></div>
+                <div class="pv-tr-row pv-current"><span class="ts-pill">05:26</span><div class="tr-stack"><div class="tr-line tr-en" id="pv-en"></div><div class="tr-line tr-ru" id="pv-ru"></div></div></div>
+                <div class="pv-tr-row"><span class="ts-pill">00:16</span><div class="tr-stack"><div class="tr-line tr-en">Focusing on LLM such as…</div><div class="tr-line">Фокусируясь на LLM вроде…</div></div></div>
+                <div class="pv-foot">Режим: <span id="pv-mode-name">Оба языка</span></div>
+              </div>
+
+              <div class="pv-view" id="pvview-lookup" role="tabpanel" aria-labelledby="pvtab-lookup" hidden>
+                <div class="pv-lookup-head"><span>GOOGLE · ПЕРЕВОДЧИК</span><span class="pv-swap">EN → RU</span></div>
+                <div class="pv-lookup-item"><div class="pv-lookup-src">generative</div><div class="pv-lookup-tgt">генеративный</div></div>
+                <div class="pv-lookup-item"><div class="pv-lookup-src">colleague</div><div class="pv-lookup-tgt">коллега</div></div>
+                <div class="pv-composer"><span class="pv-composer-placeholder">Слово или фраза на английском…</span><span class="pv-composer-arrow">→</span></div>
+              </div>
+            </div>
+            <figcaption>Окно «Конспект» на странице видео</figcaption>
+          </figure>
+
+          <figure class="preview-figure" id="fig-subs" data-flash="bgOpacity subtitlePosition">
+            <div class="pv-stage">
+              <div class="pv-subtitle" id="pv-subtitle">
+                <div class="pv-sub-en">brainstorming, researching, decision-making</div>
+                <div class="pv-sub-ru">генерацией идей, поиском информации,<br />принятием решений</div>
+              </div>
+            </div>
+            <figcaption>Субтитры поверх кадра</figcaption>
+          </figure>
+        </aside>
       </div>
-
-      <div id="panel-colors"></div>
-
-      <hr />
-
-      <h2>Субтитры</h2>
-      <p>Нижняя подложка под текстом субтитров на видео. Положение меняется перетаскиванием прямо на плеере.</p>
-
-      <figure class="thumb thumb-wide" id="fig-subs" data-flash="bgOpacity subtitlePosition">
-        <div class="pv-stage">
-          <div class="pv-subtitle" id="pv-subtitle">
-            <div class="pv-sub-en">brainstorming, researching, decision-making</div>
-            <div class="pv-sub-ru">генерацией идей, поиском информации,<br />принятием решений</div>
-          </div>
-        </div>
-        <figcaption>Предпросмотр: субтитры поверх кадра</figcaption>
-      </figure>
-
-      <div class="slider-row" data-flash="bgOpacity">
-        <div class="row-top">
-          <label class="row-label" for="subs-opacity-range">Подложка субтитров</label>
-          <span id="subs-opacity-value" class="row-meta">75%</span>
-        </div>
-        <input type="range" id="subs-opacity-range" min="0" max="100" step="5" value="75" />
-      </div>
-      <p><button type="button" class="btn" id="reset-subs-pos">Вернуть субтитры вниз по центру</button></p>
 
       <hr />
       <p class="footnote">Изменения сохраняются автоматически и применяются на открытых страницах YouTube.</p>

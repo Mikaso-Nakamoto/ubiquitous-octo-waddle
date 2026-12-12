@@ -43,30 +43,6 @@ const resetSubsPos = $<HTMLButtonElement>('reset-subs-pos');
 
 let settings: ExtensionSettings;
 
-// ---------- Card ping feedback ----------
-const PING_MAP: Record<string, string> = {
-  wordHighlight: 'sec-highlight',
-  enHighlightColor: 'sec-highlight',
-  ruHighlightColor: 'sec-highlight',
-  panelBgColor: 'sec-panel',
-  panelBgOpacity: 'sec-panel',
-  panelRuTextColor: 'sec-panel',
-  panelEnTextColor: 'sec-panel',
-  tsTextColor: 'sec-panel',
-  tsPillBgColor: 'sec-panel',
-  bgOpacity: 'sec-subs',
-  subtitlePosition: 'sec-subs',
-};
-
-function pingSection(keys: string[]): void {
-  const id = keys.map((k) => PING_MAP[k]).find(Boolean);
-  if (!id) return;
-  const card = document.getElementById(id);
-  if (!card) return;
-  card.classList.add('ping');
-  window.setTimeout(() => card.classList.remove('ping'), 650);
-}
-
 // ---------- Color rows (config-driven) ----------
 type ColorKey =
   | 'enHighlightColor'
@@ -243,11 +219,29 @@ function flashSaved(): void {
   flashTimer = window.setTimeout(() => savedFlash.classList.remove('show'), 1500);
 }
 
+/** Если правится то, что видно в транскрипте — открыть вкладку «Транскрипт» в предпросмотре */
+const TRANSCRIPT_KEYS = new Set([
+  'wordHighlight',
+  'enHighlightColor',
+  'ruHighlightColor',
+  'panelRuTextColor',
+  'panelEnTextColor',
+  'tsTextColor',
+  'tsPillBgColor',
+]);
+
+function activateTranscriptPreview(): void {
+  const tab = document.getElementById('pvtab-transcript');
+  if (tab instanceof HTMLButtonElement) activatePvTab(tab, false);
+}
+
 async function setAndSave(patch: Partial<ExtensionSettings>): Promise<void> {
   settings = await saveSettings(patch);
   syncForm();
   flashSaved();
-  pingSection(Object.keys(patch));
+  if (Object.keys(patch).some((k) => TRANSCRIPT_KEYS.has(k))) {
+    activateTranscriptPreview();
+  }
 }
 
 for (const r of modeRadios) {

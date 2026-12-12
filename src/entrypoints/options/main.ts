@@ -17,15 +17,20 @@ const EN_TEXT = "Recognize that AI isn't just a tool.";
 const RU_TEXT = 'ИИ — это не просто инструмент.';
 const CUE_MS = 4600;
 const HOLD_MS = 800;
+const MODE_NAMES: Record<WordHighlightMode, string> = {
+  both: 'Оба языка',
+  en: 'Только английский',
+  ru: 'Только русский',
+  off: 'Выключено',
+};
 
 const modeRadios = Array.from(
   document.querySelectorAll<HTMLInputElement>('input[name="wh-mode"]'),
 );
-const previewCard = $<HTMLDivElement>('preview-card');
-const savedFlash = $<HTMLParagraphElement>('saved-flash');
-const previewNote = $<HTMLParagraphElement>('preview-note');
+const savedFlash = $<HTMLSpanElement>('saved-flash');
 const pvEn = $<HTMLDivElement>('pv-en');
 const pvRu = $<HTMLDivElement>('pv-ru');
+const pvModeName = $<HTMLSpanElement>('pv-mode-name');
 const pvSubtitle = $<HTMLDivElement>('pv-subtitle');
 const hlColors = $<HTMLDivElement>('hl-colors');
 const panelColors = $<HTMLDivElement>('panel-colors');
@@ -34,8 +39,33 @@ const panelOpacityValue = $<HTMLSpanElement>('panel-opacity-value');
 const subsOpacityRange = $<HTMLInputElement>('subs-opacity-range');
 const subsOpacityValue = $<HTMLSpanElement>('subs-opacity-value');
 const resetAll = $<HTMLButtonElement>('reset-all');
+const resetSubsPos = $<HTMLButtonElement>('reset-subs-pos');
 
 let settings: ExtensionSettings;
+
+// ---------- Card ping feedback ----------
+const PING_MAP: Record<string, string> = {
+  wordHighlight: 'sec-highlight',
+  enHighlightColor: 'sec-highlight',
+  ruHighlightColor: 'sec-highlight',
+  panelBgColor: 'sec-panel',
+  panelBgOpacity: 'sec-panel',
+  panelRuTextColor: 'sec-panel',
+  panelEnTextColor: 'sec-panel',
+  tsTextColor: 'sec-panel',
+  tsPillBgColor: 'sec-panel',
+  bgOpacity: 'sec-subs',
+  subtitlePosition: 'sec-subs',
+};
+
+function pingSection(keys: string[]): void {
+  const id = keys.map((k) => PING_MAP[k]).find(Boolean);
+  if (!id) return;
+  const card = document.getElementById(id);
+  if (!card) return;
+  card.classList.add('ping');
+  window.setTimeout(() => card.classList.remove('ping'), 650);
+}
 
 // ---------- Color rows (config-driven) ----------
 type ColorKey =
@@ -89,14 +119,13 @@ function buildColorRow(def: ColorRowDef): void {
   hex.title =
     'Любой CSS-цвет: #fff, #ffd54f, RRGGBB, rgb(255 213 79), rgba(…), hsl(45 89% 63%), tomato, lightsteelblue…';
   hex.setAttribute('aria-label', `Цвет — ${def.label}`);
-  // Click = select all, so Ctrl+V replaces the value instantly
   hex.addEventListener('focus', () => hex.select());
   hex.addEventListener('click', () => hex.select());
   meta.append(name, hex);
 
   const reset = document.createElement('button');
   reset.type = 'button';
-  reset.className = 'ghost-btn';
+  reset.className = 'color-reset';
   reset.textContent = 'Сброс';
   reset.title = `Вернуть ${DEFAULT_SETTINGS[def.key]}`;
 
@@ -104,12 +133,11 @@ function buildColorRow(def: ColorRowDef): void {
   def.container.appendChild(row);
 
   color.addEventListener('input', () => {
-    void setAndSave({ [def.key]: color.value });
+    void setAndSave({ [def.key]: color.value } as Partial<ExtensionSettings>);
   });
   hex.addEventListener('change', () => {
     const probe = parseCssColor(hex.value);
     if (!probe) {
-      // Not a color: flash red, then restore the current value
       hex.classList.add('invalid');
       window.setTimeout(() => {
         hex.classList.remove('invalid');
@@ -120,20 +148,20 @@ function buildColorRow(def: ColorRowDef): void {
     hex.classList.remove('invalid');
     hex.value = probe;
     if (probe !== settings[def.key]) {
-      void setAndSave({ [def.key]: probe });
+      void setAndSave({ [def.key]: probe } as Partial<ExtensionSettings>);
     } else {
       syncForm();
     }
   });
   reset.addEventListener('click', () => {
-    void setAndSave({ [def.key]: DEFAULT_SETTINGS[def.key] });
+    void setAndSave({ [def.key]: DEFAULT_SETTINGS[def.key] } as Partial<ExtensionSettings>);
   });
 
   colorRows.push({ key: def.key, color, hex, fill });
 }
 
-buildColorRow({ key: 'enHighlightColor', label: 'Английская строка — подсветка', container: hlColors });
-buildColorRow({ key: 'ruHighlightColor', label: 'Русская строка — подсветка', container: hlColors });
+buildColorRow({ key: 'enHighlightColor', label: 'Подсветка — английская строка', container: hlColors });
+buildColorRow({ key: 'ruHighlightColor', label: 'Подсветка — русская строка', container: hlColors });
 
 buildColorRow({ key: 'panelBgColor', label: 'Фон окна', container: panelColors });
 buildColorRow({ key: 'panelRuTextColor', label: 'Текст — русский', container: panelColors });
@@ -175,21 +203,23 @@ function applyPreviewHighlight(enIdx: number, ruIdx: number): void {
   apply(ruLine, 'ru', ruIdx);
 }
 
-/** Push every color/opacity into the preview surfaces */
+/** Push every color/opacity into the previews (через CSS-переменные на :root) */
 function applyPreviewChrome(): void {
-  previewCard.style.setProperty('--wh-en', settings.enHighlightColor);
-  previewCard.style.setProperty('--wh-ru', settings.ruHighlightColor);
-  previewCard.style.setProperty('--pn-panel-bg', hexToRgba(settings.panelBgColor, settings.panelBgOpacity));
-  previewCard.style.setProperty('--pn-ru', settings.panelRuTextColor);
-  previewCard.style.setProperty('--pn-en', settings.panelEnTextColor);
-  previewCard.style.setProperty('--pn-ts-text', settings.tsTextColor);
-  previewCard.style.setProperty('--pn-ts-bg', hexToRgba(settings.tsPillBgColor, 0.2));
+  const root = document.documentElement;
+  root.style.setProperty('--wh-en', settings.enHighlightColor);
+  root.style.setProperty('--wh-ru', settings.ruHighlightColor);
+  root.style.setProperty('--pn-panel-bg', hexToRgba(settings.panelBgColor, settings.panelBgOpacity));
+  root.style.setProperty('--pn-ru', settings.panelRuTextColor);
+  root.style.setProperty('--pn-en', settings.panelEnTextColor);
+  root.style.setProperty('--pn-ts-text', settings.tsTextColor);
+  root.style.setProperty('--pn-ts-bg', hexToRgba(settings.tsPillBgColor, 0.2));
   pvSubtitle.style.backgroundColor = `rgba(8, 8, 8, ${settings.bgOpacity})`;
 }
 
 // ---------- Form sync ----------
 function syncForm(): void {
   for (const r of modeRadios) r.checked = r.value === settings.wordHighlight;
+  pvModeName.textContent = MODE_NAMES[settings.wordHighlight];
   for (const row of colorRows) {
     const v = settings[row.key];
     row.color.value = v;
@@ -210,13 +240,14 @@ let flashTimer: number | undefined;
 function flashSaved(): void {
   savedFlash.classList.add('show');
   window.clearTimeout(flashTimer);
-  flashTimer = window.setTimeout(() => savedFlash.classList.remove('show'), 1400);
+  flashTimer = window.setTimeout(() => savedFlash.classList.remove('show'), 1500);
 }
 
 async function setAndSave(patch: Partial<ExtensionSettings>): Promise<void> {
   settings = await saveSettings(patch);
   syncForm();
   flashSaved();
+  pingSection(Object.keys(patch));
 }
 
 for (const r of modeRadios) {
@@ -228,7 +259,10 @@ for (const r of modeRadios) {
 panelOpacityRange.addEventListener('input', () => {
   const pct = Number(panelOpacityRange.value);
   panelOpacityValue.textContent = `${pct}%`;
-  previewCard.style.setProperty('--pn-panel-bg', hexToRgba(settings.panelBgColor, pct / 100));
+  document.documentElement.style.setProperty(
+    '--pn-panel-bg',
+    hexToRgba(settings.panelBgColor, pct / 100),
+  );
   void setAndSave({ panelBgOpacity: pct / 100 });
 });
 
@@ -237,6 +271,10 @@ subsOpacityRange.addEventListener('input', () => {
   subsOpacityValue.textContent = `${pct}%`;
   pvSubtitle.style.backgroundColor = `rgba(8, 8, 8, ${pct / 100})`;
   void setAndSave({ bgOpacity: pct / 100 });
+});
+
+resetSubsPos.addEventListener('click', () => {
+  void setAndSave({ subtitlePosition: null });
 });
 
 resetAll.addEventListener('click', () =>
@@ -251,6 +289,7 @@ resetAll.addEventListener('click', () =>
     tsTextColor: DEFAULT_SETTINGS.tsTextColor,
     tsPillBgColor: DEFAULT_SETTINGS.tsPillBgColor,
     bgOpacity: DEFAULT_SETTINGS.bgOpacity,
+    subtitlePosition: DEFAULT_SETTINGS.subtitlePosition,
   }),
 );
 
@@ -259,8 +298,6 @@ function startPreview(): void {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   if (reduceMotion) {
-    previewNote.textContent =
-      'Анимация отключена системой (prefers-reduced-motion) — показан средний момент реплики.';
     applyPreviewHighlight(3, 2);
     return;
   }

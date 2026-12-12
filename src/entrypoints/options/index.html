@@ -5,126 +5,172 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="wxt.openInTab" content="true" />
     <title>Babel Fish — Оформление</title>
+    <link rel="icon" href="/icon/48.png" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
+    <div class="bg-fx" aria-hidden="true"></div>
+
     <main class="page">
       <header class="hero">
-        <img src="/icon/96.png" alt="" class="hero-icon" />
-        <div>
-          <h1>Оформление</h1>
-          <p class="hero-sub">Подсветка слова, окно панели, субтитры · Babel Fish</p>
+        <div class="hero-left">
+          <img src="/icon/96.png" alt="" class="hero-icon" />
+          <div>
+            <h1>Оформление</h1>
+            <p class="hero-sub">Подсветка слова · окно панели · субтитры</p>
+          </div>
+        </div>
+        <div class="hero-right">
+          <span class="saved-flash" id="saved-flash" role="status">Сохранено ✓</span>
+          <button type="button" class="ghost-btn" id="reset-all">Сбросить всё</button>
         </div>
       </header>
 
-      <div class="layout">
-        <div class="controls">
-          <section class="card">
-            <h2>Режим подсветки</h2>
-            <p class="hint">Какая строка подсвечивается, пока вы слушаете видео.</p>
-
-            <div class="mode-list" role="radiogroup" aria-label="Режим подсветки">
-              <label class="mode-card">
-                <input type="radio" name="wh-mode" value="both" />
-                <span class="mode-body">
-                  <span class="mode-name">Оба языка</span>
-                  <span class="mode-desc">Горят английская и русская строки — как сейчас.</span>
-                </span>
-              </label>
-              <label class="mode-card">
-                <input type="radio" name="wh-mode" value="en" />
-                <span class="mode-body">
-                  <span class="mode-name">Только английский</span>
-                  <span class="mode-desc">Горит слово, которое произносится; русская строка спокойна.</span>
-                </span>
-              </label>
-              <label class="mode-card">
-                <input type="radio" name="wh-mode" value="ru" />
-                <span class="mode-body">
-                  <span class="mode-name">Только русский</span>
-                  <span class="mode-desc">Горит слово в русской строке; английская спокойна.</span>
-                </span>
-              </label>
-              <label class="mode-card">
-                <input type="radio" name="wh-mode" value="off" />
-                <span class="mode-body">
-                  <span class="mode-name">Выключено</span>
-                  <span class="mode-desc">Без подсветки слова — просто текст.</span>
-                </span>
-              </label>
+      <!-- 01 · Подсветка слова -->
+      <section class="card split" id="sec-highlight">
+        <div class="split-controls">
+          <div class="card-head">
+            <span class="chip">01</span>
+            <div>
+              <h2>Подсветка слова</h2>
+              <p class="hint">Пока видео играет, в панели «Транскрипт» подсвечивается произнесённое слово.</p>
             </div>
-          </section>
+          </div>
 
-          <section class="card">
-            <h2>Цвета подсветки</h2>
-            <p class="hint">Свой цвет для каждой строки. Принимаются любые CSS-цвета: #hex, rgb(), hsl(), имена (tomato, lightsteelblue…). Видно в режимах «Оба языка», «EN» и «RU».</p>
-            <div id="hl-colors" class="color-list"></div>
-          </section>
+          <div class="mode-list" role="radiogroup" aria-label="Режим подсветки">
+            <label class="mode-card">
+              <input type="radio" name="wh-mode" value="both" />
+              <span class="mode-badge mode-badge-both" aria-hidden="true">EN<br />RU</span>
+              <span class="mode-body">
+                <span class="mode-name">Оба языка</span>
+                <span class="mode-desc">Горят английская и русская строки.</span>
+              </span>
+            </label>
+            <label class="mode-card">
+              <input type="radio" name="wh-mode" value="en" />
+              <span class="mode-badge mode-badge-en" aria-hidden="true">EN</span>
+              <span class="mode-body">
+                <span class="mode-name">Только английский</span>
+                <span class="mode-desc">Горит произносимое слово; русская строка спокойна.</span>
+              </span>
+            </label>
+            <label class="mode-card">
+              <input type="radio" name="wh-mode" value="ru" />
+              <span class="mode-badge mode-badge-ru" aria-hidden="true">RU</span>
+              <span class="mode-body">
+                <span class="mode-name">Только русский</span>
+                <span class="mode-desc">Горит слово в русской строке.</span>
+              </span>
+            </label>
+            <label class="mode-card">
+              <input type="radio" name="wh-mode" value="off" />
+              <span class="mode-badge mode-badge-off" aria-hidden="true">×</span>
+              <span class="mode-body">
+                <span class="mode-name">Выключено</span>
+                <span class="mode-desc">Без подсветки — просто текст.</span>
+              </span>
+            </label>
+          </div>
 
-          <section class="card">
-            <h2>Окно панели</h2>
-            <p class="hint">Выдвижное окно «Конспект видео». Поля цвета принимают #hex, rgb(), hsl() и имена цветов. На светлом видео поднимите непрозрачность фона.</p>
-
-            <div class="flat-row slider-row">
-              <div class="row-top">
-                <span class="row-label">Непрозрачность фона окна</span>
-                <span id="panel-opacity-value" class="row-meta">88%</span>
-              </div>
-              <input type="range" id="panel-opacity-range" min="20" max="100" step="1" value="88" />
-            </div>
-
-            <div id="panel-colors" class="color-list"></div>
-          </section>
-
-          <section class="card">
-            <h2>Субтитры</h2>
-            <p class="hint">Нижняя подложка под текстом субтитров на видео.</p>
-            <div class="flat-row slider-row">
-              <div class="row-top">
-                <span class="row-label">Подложка субтитров</span>
-                <span id="subs-opacity-value" class="row-meta">75%</span>
-              </div>
-              <input type="range" id="subs-opacity-range" min="0" max="100" step="5" value="75" />
-            </div>
-          </section>
-
-          <button type="button" class="danger-link" id="reset-all">Сбросить оформление к умолчаниям</button>
+          <div id="hl-colors" class="color-list"></div>
         </div>
 
-        <aside class="preview-col">
-          <div class="card preview-card" id="preview-card">
-            <div class="preview-head">
-              <span class="preview-dot"></span>
-              Транскрипт — предпросмотр
-            </div>
-
-            <div class="preview-row">
+        <div class="split-preview">
+          <div class="pv-shell pv-transcript" id="pv-transcript-shell">
+            <div class="pv-titlebar"><span class="pv-dot pv-dot-live"></span>Транскрипт · предпросмотр</div>
+            <div class="pv-row">
               <span class="ts-pill">05:26</span>
               <div class="tr-stack">
                 <div class="tr-line tr-en" id="pv-en"></div>
                 <div class="tr-line tr-ru" id="pv-ru"></div>
               </div>
             </div>
-
-            <p class="preview-caption" id="preview-note">Подсветка бегает по словам в реальном времени — так это и будет выглядеть в панели «Транскрипт».</p>
+            <div class="pv-foot">Режим: <span id="pv-mode-name" class="pv-foot-accent">Оба языка</span></div>
           </div>
-          <div class="card subtitle-preview">
-            <div class="preview-head">
-              <span class="preview-dot"></span>
-              Субтитры — предпросмотр
+        </div>
+      </section>
+
+      <!-- 02 · Окно панели -->
+      <section class="card split" id="sec-panel">
+        <div class="split-controls">
+          <div class="card-head">
+            <span class="chip">02</span>
+            <div>
+              <h2>Окно «Конспект»</h2>
+              <p class="hint">Выдвижная панель на странице видео. На светлом видео поднимите непрозрачность фона.</p>
             </div>
-            <div class="pv-stage">
-              <div class="pv-subtitle" id="pv-subtitle">
-                <div class="pv-sub-en">brainstorming, researching, decision-making</div>
-                <div class="pv-sub-ru">генерацией идей, поиском информации,<br />принятием решений</div>
+          </div>
+
+          <div class="flat-row slider-row">
+            <div class="row-top">
+              <span class="row-label">Непрозрачность фона окна</span>
+              <span id="panel-opacity-value" class="row-meta">88%</span>
+            </div>
+            <input type="range" id="panel-opacity-range" min="20" max="100" step="1" value="88" />
+          </div>
+
+          <div id="panel-colors" class="color-list"></div>
+        </div>
+
+        <div class="split-preview">
+          <div class="pv-stage">
+            <div class="pv-window" id="pv-window">
+              <div class="pv-window-head">
+                <span class="pv-window-title">✦ Конспект видео</span>
+                <span class="pv-window-md">MD</span>
+              </div>
+              <div class="pv-tabs">
+                <span class="pv-tab pv-tab-active">Конспект</span>
+                <span class="pv-tab">Транскрипт</span>
+                <span class="pv-tab">Переводчик</span>
+              </div>
+              <div class="pv-summary">
+                <div class="pv-summary-title" id="pvw-title">AI Fluency: Framework &amp; Foundations</div>
+                <div class="pv-takeaway"><span class="pv-tick">▸</span> ИИ способен на многое — и не может ничего без человека</div>
+                <div class="pv-takeaway"><span class="pv-tick">▸</span> Знакомство с новым коллегой, а не замена старому</div>
+                <div class="pv-chapter"><span class="ts-pill">00:16</span><span class="pv-chapter-text">Focusing on LLM such as…</span></div>
+                <div class="pv-chapter"><span class="ts-pill">00:18</span><span class="pv-chapter-text">Claude — like meeting a colleague</span></div>
               </div>
             </div>
-            <p class="preview-caption">Так выглядит нижняя подложка субтитров поверх кадра.</p>
           </div>
-          <p class="footnote">Изменения сохраняются автоматически и применяются на открытых страницах YouTube.</p>
-          <p class="saved-flash" id="saved-flash">Сохранено ✓</p>
-        </aside>
-      </div>
+        </div>
+      </section>
+
+      <!-- 03 · Субтитры -->
+      <section class="card split" id="sec-subs">
+        <div class="split-controls">
+          <div class="card-head">
+            <span class="chip">03</span>
+            <div>
+              <h2>Субтитры</h2>
+              <p class="hint">Нижняя подложка под текстом субтитров на видео. Положение меняется перетаскиванием прямо на плеере.</p>
+            </div>
+          </div>
+
+          <div class="flat-row slider-row">
+            <div class="row-top">
+              <span class="row-label">Подложка субтитров</span>
+              <span id="subs-opacity-value" class="row-meta">75%</span>
+            </div>
+            <input type="range" id="subs-opacity-range" min="0" max="100" step="5" value="75" />
+          </div>
+
+          <button type="button" class="ghost-btn ghost-btn-block" id="reset-subs-pos">
+            Вернуть субтитры вниз по центру
+          </button>
+        </div>
+
+        <div class="split-preview">
+          <div class="pv-stage">
+            <div class="pv-subtitle" id="pv-subtitle">
+              <div class="pv-sub-en">brainstorming, researching, decision-making</div>
+              <div class="pv-sub-ru">генерацией идей, поиском информации,<br />принятием решений</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p class="footnote">Изменения сохраняются автоматически и применяются на открытых страницах YouTube.</p>
     </main>
 
     <script type="module" src="./main.ts"></script>

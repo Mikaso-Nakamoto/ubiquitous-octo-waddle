@@ -30,6 +30,8 @@ export class SubtitleOverlay {
 
   private bgOpacity = 0.75;
   private visible = false;
+  /** В PiP DOM-оверлей не виден — кадр живёт в отдельном окне; субтитры там даёт PipCueTrack */
+  private pipMode = false;
   private fastMode = false;
   private currentText = '';
   private currentStatusText = '';
@@ -301,6 +303,12 @@ export class SubtitleOverlay {
     this.playerEl.classList.toggle(NATIVE_HIDE_CLASS, hidden);
   }
 
+  setPipMode(active: boolean): void {
+    if (this.pipMode === active) return;
+    this.pipMode = active;
+    this.applyVisibility();
+  }
+
   setVisible(visible: boolean): void {
     this.visible = visible;
     this.applyVisibility();
@@ -451,7 +459,7 @@ export class SubtitleOverlay {
 
   private applyVisibility(): void {
     if (!this.wrapEl) return;
-    const shouldShow = this.visible && !this.isAdPlaying;
+    const shouldShow = this.visible && !this.isAdPlaying && !this.pipMode;
     this.wrapEl.classList.toggle('hidden', !shouldShow);
   }
 

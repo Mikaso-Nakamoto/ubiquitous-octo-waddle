@@ -40,6 +40,7 @@ import {
 } from '../types/messages';
 import type { ExtensionSettings } from '../types/settings';
 import { SubtitleOverlay } from '../ui/overlay';
+import { PipCueTrack } from '../ui/pip-track';
 import { PlayerToggleButton } from '../ui/player-button';
 import { PlayerSettingsMenu } from '../ui/player-menu';
 import { SummaryPanel } from '../ui/summary-panel';
@@ -114,6 +115,7 @@ export default defineContentScript({
 class YouTubeSubtitleController {
   private settings!: ExtensionSettings;
   private overlay = new SubtitleOverlay();
+  private readonly pipTrack = new PipCueTrack();
   private playerBtn: PlayerToggleButton;
   private playerMenu: PlayerSettingsMenu;
   private summaryPanel: SummaryPanel;
@@ -257,6 +259,7 @@ class YouTubeSubtitleController {
   }
 
   async init(): Promise<void> {
+    this.pipTrack.onPipChange = (active) => this.overlay.setPipMode(active);
     this.settings = await loadSettings();
     this.overlay.setBgOpacity(this.settings.bgOpacity);
     this.overlay.setSubtitlePosition(this.settings.subtitlePosition);
@@ -414,7 +417,7 @@ class YouTubeSubtitleController {
       this.abortAllInFlight();
       this.overlay.setVisible(false);
       this.overlay.setNativeCaptionsHidden(false);
-      this.overlay.setSubtitle(null, next.subtitleLang);
+      this.pushSubtitle(null, next.subtitleLang);
       this.overlay.setStatusHint('');
       this.setStatus('disabled', 'Babel Fish выключен');
       this.stopRenderLoop();
@@ -508,7 +511,7 @@ class YouTubeSubtitleController {
     this.resolvedModel = undefined;
     this.pendingYoutubeFallbackReqId = null;
     this.pendingTranscriptReqId = null;
-    this.overlay.setSubtitle(null, this.settings.subtitleLang);
+    this.pushSubtitle(null, this.settings.subtitleLang);
     this.overlay.setStatusHint('');
     this.overlay.setNativeCaptionsHidden(false);
     this.playerMenu.resetForNewVideo();
@@ -595,6 +598,7 @@ class YouTubeSubtitleController {
     video.addEventListener('ratechange', this.onVideoRateChange);
     video.addEventListener('play', this.onVideoPlay);
     video.addEventListener('pause', this.onVideoPause);
+    this.pipTrack.attach(video);
     this.overlay.setFastMode((video.playbackRate || 1) >= 1.5);
   }
 
@@ -605,7 +609,24 @@ class YouTubeSubtitleController {
     this.videoEl.removeEventListener('ratechange', this.onVideoRateChange);
     this.videoEl.removeEventListener('play', this.onVideoPlay);
     this.videoEl.removeEventListener('pause', this.onVideoPause);
+    this.pipTrack.detach();
     this.videoEl = null;
+  }
+
+  /** Одни и те же субтитры идут и в DOM-оверлей, и в PiP-трек */
+  private pushSubtitle(
+    payload: { en?: string; ru?: string } | null,
+    mode: ExtensionSettings['subtitleLang'],
+  ): void {
+    this.overlay.setSubtitle(payload, mode);
+    this.pipTrack.setSubtitle(payload, mode);
+  }
+
+  private adShowingNow(): boolean {
+    const p = this.playerEl;
+    return (
+      !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))
+    );
   }
 
   private requestEnglishTrack(
@@ -1176,15 +1197,15 @@ class YouTubeSubtitleController {
 
   private renderCurrentSubtitle(): void {
     const mode = this.settings.subtitleLang;
-    if (!this.settings.enabled || !this.videoEl || this.cues.length === 0) {
-      this.overlay.setSubtitle(null, mode);
+    if (!this.settings.enabled || !this.videoEl || this.cues.length === 0 || this.adShowingNow()) {
+      this.pushSubtitle(null, mode);
       return;
     }
 
     const timeMs = Math.round(this.videoEl.currentTime * 1000);
     const cue = findActiveCue(this.cues, timeMs);
     if (!cue) {
-      this.overlay.setSubtitle(null, mode);
+      this.pushSubtitle(null, mode);
       return;
     }
 
@@ -1198,11 +1219,11 @@ class YouTubeSubtitleController {
     const ru = ruSegment?.text ?? '';
 
     if (!en && !ru) {
-      this.overlay.setSubtitle(null, mode);
+      this.pushSubtitle(null, mode);
       return;
     }
 
-    this.overlay.setSubtitle({ en, ru }, mode);
+    this.pushSubtitle({ en, ru }, mode);
     this.overlay.setStatusHint('');
   }
 

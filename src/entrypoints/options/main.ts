@@ -6,6 +6,7 @@ import {
   type ExtensionSettings,
   type WordHighlightMode,
 } from '../../types/settings';
+import { THEMES, findMatchingThemeId, type ThemePatch } from '../../lib/themes';
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -40,6 +41,7 @@ const subsOpacityRange = $<HTMLInputElement>('subs-opacity-range');
 const subsOpacityValue = $<HTMLSpanElement>('subs-opacity-value');
 const resetAll = $<HTMLButtonElement>('reset-all');
 const resetSubsPos = $<HTMLButtonElement>('reset-subs-pos');
+const themesContainer = $<HTMLDivElement>('themes');
 
 let settings: ExtensionSettings;
 
@@ -146,6 +148,45 @@ buildColorRow({ key: 'panelEnTextColor', label: 'Текст — английск
 buildColorRow({ key: 'tsTextColor', label: 'Тайм-код — цифры', container: panelColors });
 buildColorRow({ key: 'tsPillBgColor', label: 'Тайм-код — фон', container: panelColors });
 
+// ---------- Темы (готовые согласованные оформления) ----------
+const themeButtons: Array<{ id: string; button: HTMLButtonElement }> = [];
+
+for (const theme of THEMES) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'theme';
+  button.dataset.theme = theme.id;
+  button.setAttribute('aria-pressed', 'false');
+  button.title = theme.hint;
+
+  const dots = document.createElement('span');
+  dots.className = 'theme-dots';
+  dots.setAttribute('aria-hidden', 'true');
+  for (const dot of [
+    theme.patch.panelBgColor,
+    theme.patch.panelRuTextColor,
+    theme.patch.panelEnTextColor,
+    theme.patch.enHighlightColor,
+    theme.patch.tsTextColor,
+  ]) {
+    const d = document.createElement('span');
+    d.className = 'theme-dot';
+    d.style.background = dot;
+    dots.appendChild(d);
+  }
+
+  const name = document.createElement('span');
+  name.className = 'theme-name';
+  name.textContent = theme.name;
+
+  button.append(dots, name);
+  button.addEventListener('click', () => {
+    void setAndSave({ ...theme.patch } as ThemePatch & Partial<ExtensionSettings>);
+  });
+  themesContainer.appendChild(button);
+  themeButtons.push({ id: theme.id, button });
+}
+
 // ---------- Preview construction ----------
 interface PreviewLine {
   spans: HTMLSpanElement[];
@@ -210,6 +251,10 @@ function syncForm(): void {
   const subsPct = Math.round(settings.bgOpacity * 100);
   subsOpacityRange.value = String(subsPct);
   subsOpacityValue.textContent = `${subsPct}%`;
+  const activeThemeId = findMatchingThemeId(settings);
+  for (const { id, button } of themeButtons) {
+    button.setAttribute('aria-pressed', String(id === activeThemeId));
+  }
   applyPreviewChrome();
 }
 

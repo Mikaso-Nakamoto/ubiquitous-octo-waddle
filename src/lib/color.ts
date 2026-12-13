@@ -6,6 +6,8 @@
  *   aabbcc                            (hash optional)
  *   rgb(1, 2, 3) / rgb(1 2 3) / rgb(1 2 3 / 50%) / rgb(100%, 0%, 0%)
  *   hsl(120, 50%, 40%) / hsl(120 50% 40% / 25%)
+ *   152, 251, 152           (bare RGB triplet, optional 4th alpha ignored)
+ *   152 251 152             (space-separated, same as above)
  *   CSS named colors (148 keywords, e.g. "tomato", "rebeccapurple")
  *   any other valid CSS color (via the browser's own parser when available)
  */
@@ -153,6 +155,15 @@ function hslToRgb(hDeg: number, s: number, l: number): Rgb {
   };
 }
 
+/** Bare RGB triplet: "152, 251, 152" / "152 251 152" (optional 4th alpha, ignored) */
+function parseBareRgb(s: string): Rgb | null {
+  const { parts } = splitChannels(s);
+  if (parts.length !== 3) return null;
+  const nums = parts.map((p) => parseChannel(p, p.endsWith('%')));
+  if (nums.some((n) => n === null)) return null;
+  return { r: nums[0] as number, g: nums[1] as number, b: nums[2] as number };
+}
+
 function parseHslFunction(s: string): Rgb | null {
   const m = s.match(/^hsla?\((.*)\)$/);
   if (!m) return null;
@@ -189,6 +200,10 @@ export function parseCssColor(raw: string): string | null {
   // CSS named colors
   const named = NAMED_COLORS[s];
   if (named) return named;
+
+  // Bare RGB triplet (152, 251, 152)
+  const bare = parseBareRgb(s);
+  if (bare) return rgbToHex(bare.r, bare.g, bare.b);
 
   // Fallback: let the browser decide (color(srgb …), lab(), oklch(), system colors…)
   if (typeof document !== 'undefined') {

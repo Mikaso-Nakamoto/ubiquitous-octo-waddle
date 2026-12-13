@@ -45,6 +45,17 @@ describe('parseCssColor', () => {
     expect(parseCssColor('grey')).toBe('#808080');
   });
 
+  it('parses bare RGB triplets', () => {
+    expect(parseCssColor('152, 251, 152')).toBe('#98fb98');
+    expect(parseCssColor('152,251,152')).toBe('#98fb98');
+    expect(parseCssColor('152 251 152')).toBe('#98fb98');
+    expect(parseCssColor('255 213 79')).toBe('#ffd54f');
+    expect(parseCssColor('255, 213, 79, 0.5')).toBe('#ffd54f'); // alpha ignored
+    expect(parseCssColor('100% 83.5% 31%')).toBe('#ffd54f');
+    expect(parseCssColor('152, 251')).toBeNull();
+    expect(parseCssColor('300, 0, 0')).toBe('#ff0000'); // clamped like rgb()
+  });
+
   it('rejects garbage', () => {
     expect(parseCssColor('not-a-color')).toBeNull();
     expect(parseCssColor('#12345')).toBeNull();

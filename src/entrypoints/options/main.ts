@@ -94,9 +94,9 @@ function buildColorRow(def: ColorRowDef): void {
   hex.maxLength = 64;
   hex.spellcheck = false;
   hex.value = DEFAULT_SETTINGS[def.key];
-  hex.placeholder = '#ffd54f · tomato · rgb(255 213 79)';
+  hex.placeholder = '#98fb98 · 152, 251, 152 · rgb(255 213 79)';
   hex.title =
-    'Любой CSS-цвет: #fff, #ffd54f, RRGGBB, rgb(255 213 79), rgba(…), hsl(45 89% 63%), tomato, lightsteelblue…';
+    'Любой CSS-цвет: #fff, #ffd54f, RRGGBB, 152, 251, 152, rgb(255 213 79), rgba(…), hsl(45 89% 63%), tomato, lightsteelblue…';
   hex.setAttribute('aria-label', `Цвет — ${def.label}`);
   hex.addEventListener('focus', () => hex.select());
   hex.addEventListener('click', () => hex.select());

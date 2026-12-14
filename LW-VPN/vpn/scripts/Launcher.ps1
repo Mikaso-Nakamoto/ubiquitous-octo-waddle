@@ -79,22 +79,38 @@ function Close-Session {
 }
 
 function Invoke-ConnectScript {
-    # Запускает Connect.ps1 отдельным процессом PowerShell. Пути скрипт вычисляет сам,
-    # поэтому через командную строку идут только числа и ключи; "закреплённый сервер"
-    # (кириллица/кавычки в имени) передаётся через переменную окружения.
+    # Запускает Connect.ps1 отдельным процессом PowerShell в ЭТОМ ЖЕ окне.
+    # Пути скрипт вычисляет сам, поэтому через командную строку идут только числа
+    # и ключи; "закреплённый сервер" (кириллица/кавычки в имени) передаётся через
+    # переменную окружения.
+    # ВАЖНО: нельзя вызывать через & — PowerShell перехватил бы весь вывод
+    # Connect.ps1 (строки «Пробую: ...») в переменную вместе с кодом возврата,
+    # пользователь ничего бы не увидел, а «$code -ne 0» сравнивал бы массив.
+    # Поэтому дочерний процесс стартует напрямую и печатает в общую консоль.
     param([string]$PreferredKey = '', [switch]$ForceRefresh, [switch]$Fresh, [int]$Port = 0)
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $connectScript = Join-Path $vpnDir 'scripts\Connect.ps1'
-    # Без ручных кавычек: PowerShell 5.1 сам заключит в кавычки аргумент с пробелами.
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $connectScript)
+    # Arguments — это готовая командная строка, поэтому путь со скриптом сразу в кавычках.
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $connectScript + '"'))
     if ($ForceRefresh) { $argList += '-ForceRefresh' }
     if ($Fresh) { $argList += '-Fresh' }
     if ($Port -gt 0) { $argList += @('-SocksPort', [string]$Port) }
     $oldKey = $env:LWVPN_PREFERRED_KEY
     try {
         if ($PreferredKey) { $env:LWVPN_PREFERRED_KEY = $PreferredKey } else { $env:LWVPN_PREFERRED_KEY = '' }
-        & $psExe @argList
-        return $LASTEXITCODE
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $psExe
+            $psi.Arguments = ($argList -join ' ')
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $false
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $p.WaitForExit()
+            return $p.ExitCode
+        } catch {
+            Write-Host ('  Не удалось запустить Connect.ps1: ' + $_.Exception.Message) -ForegroundColor Red
+            return 1
+        }
     } finally {
         if ($null -eq $oldKey) { Remove-Item Env:LWVPN_PREFERRED_KEY -ErrorAction SilentlyContinue }
         else { $env:LWVPN_PREFERRED_KEY = $oldKey }
@@ -408,6 +424,7 @@ try {
         Write-Host ''
         Write-Host '  ПОДКЛЮЧИТЬСЯ НЕ УДАЛОСЬ.' -ForegroundColor Red
         Write-Host '  Что проверить:' -ForegroundColor Yellow
+        Write-Host '   • установлены ли Xray и LibreWolf (6 - Установить или обновить компоненты.cmd)' -ForegroundColor Yellow
         Write-Host '   • есть ли интернет на этом компьютере (сайты без VPN открываются?)' -ForegroundColor Yellow
         Write-Host '   • не устарела ли ссылка на подписку (проверь её в браузере/телефоне)' -ForegroundColor Yellow
         Write-Host '   • не блокирует ли сеть колледжа исходящие соединения (попробуй мобильный интернет)' -ForegroundColor Yellow

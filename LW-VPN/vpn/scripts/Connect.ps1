@@ -173,7 +173,7 @@ foreach ($srv in $tryList) {
             $d = Get-XrayFailureDetail -LogDir $LogDir
             if ($d) { $failReason = 'ошибка запуска (' + $d + ')' } else { $failReason = 'процесс не открыл локальный порт' }
         } else {
-            $ip = Get-VpnExitIp -SocksPort $socks -TimeoutMs 8000
+            $ip = Get-VpnExitIp -SocksPort $socks -TimeoutMs 12000
             if (-not $ip) {
                 $failReason = 'локальный порт открыт, но через VPN нет ответа (сервер недоступен?)'
             }
@@ -201,7 +201,7 @@ foreach ($srv in $tryList) {
         exit 0
     }
 
-    Write-Host 'не вышло' -ForegroundColor Yellow
+    Write-Host ('не вышло: ' + $failReason) -ForegroundColor Yellow
     $lastDetail = $failReason
     if ($proc) { Stop-ProcessSafe -Process $proc }
     # Даём ОС время освободить локальный порт перед следующей попыткой
@@ -219,4 +219,22 @@ foreach ($srv in $tryList) {
 }
 
 Write-Host ('Не удалось подключиться ни к одному серверу (проверено ' + $tryList.Count + ': ' + ($tried -join ', ') + '). Последняя ошибка: ' + $lastDetail + ' Логи: ' + $LogDir) -ForegroundColor Red
+# Последние строки лога Xray (если есть) — по ним видно, почему сервер не пустил
+foreach ($lg in @('xray-stderr.log', 'xray-error.log')) {
+    $lp = Join-Path $LogDir $lg
+    if (Test-Path -LiteralPath $lp) {
+        try {
+            $lines = @([System.IO.File]::ReadAllLines($lp) | Where-Object { $_.Trim().Length -gt 0 })
+            if ($lines.Count -gt 0) {
+                Write-Host ('  ' + $lg + ':') -ForegroundColor DarkGray
+                $from = [Math]::Max(0, $lines.Count - 4)
+                for ($li = $from; $li -lt $lines.Count; $li++) {
+                    $ln = $lines[$li].Trim()
+                    if ($ln.Length -gt 200) { $ln = $ln.Substring(0, 200) + '...' }
+                    Write-Host ('    ' + $ln) -ForegroundColor DarkGray
+                }
+            }
+        } catch { }
+    }
+}
 exit 1

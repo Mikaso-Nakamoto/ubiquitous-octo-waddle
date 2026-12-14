@@ -1190,45 +1190,64 @@ function Get-IpFromText {
 }
 
 function Get-VpnExitIp {
-    param([int]$SocksPort, [int]$TimeoutMs = 8000)
+    # Проверяет, что через только что поднятый Xray реально ходит трафик в интернет,
+    # и возвращает внешний IP (или $null). Пробует несколько сервисов и два способа:
+    # curl.exe по HTTPS через SOCKS5 и свой HTTP-запрос по SOCKS5 (без TLS).
+    param([int]$SocksPort, [int]$TimeoutMs = 10000)
     $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMs)
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    $haveCurl = $false
+    try { $haveCurl = Test-Path -LiteralPath $curl } catch { }
 
-    # 1) curl.exe (есть в Windows 10 1803+ и Windows 11) — HTTPS через SOCKS5 с удалённым DNS.
-    try {
-        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-        if (Test-Path -LiteralPath $curl) {
+    # 1) curl.exe — HTTPS через SOCKS5 с удалённым DNS (socks5h).
+    if ($haveCurl) {
+        $httpsTargets = @(
+            'https://api.ipify.org',
+            'https://checkip.amazonaws.com',
+            'https://ifconfig.me/ip',
+            'https://icanhazip.com'
+        )
+        foreach ($u in $httpsTargets) {
             $left = [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds
-            if ($left -gt 1500) {
+            if ($left -lt 1500) { break }
+            $ms = $left
+            if ($ms -gt 4000) { $ms = 4000 }
+            $sec = [string][int][Math]::Ceiling($ms / 1000.0)
+            try {
                 $psi = New-Object System.Diagnostics.ProcessStartInfo
                 $psi.FileName = $curl
-                $psi.Arguments = '-s --max-time ' + [string][int]($left / 1000) + ' --socks5-hostname 127.0.0.1:' + $SocksPort + ' https://api.ipify.org'
+                $psi.Arguments = '-s --max-time ' + $sec + ' --socks5-hostname 127.0.0.1:' + $SocksPort + ' ' + $u
                 $psi.UseShellExecute = $false
                 $psi.RedirectStandardOutput = $true
                 $psi.RedirectStandardError = $true
                 $psi.CreateNoWindow = $true
                 $p = [System.Diagnostics.Process]::Start($psi)
                 $outTask = $p.StandardOutput.ReadToEndAsync()
-                if ($p.WaitForExit($left + 500)) {
+                if ($p.WaitForExit($ms + 300)) {
                     $txt = $outTask.GetAwaiter().GetResult()
                     $ip = Get-IpFromText -Body $txt
                     if ($ip) { return $ip }
                 } else {
                     try { $p.Kill() } catch { }
                 }
-            }
+            } catch { }
         }
-    } catch { }
+    }
 
-    # 2) Простой HTTP-запрос через SOCKS5 (парсим ответ сами).
-    $endpoints = @(
+    # 2) Простой HTTP-запрос через SOCKS5 (парсим ответ сами — работает и без TLS).
+    $httpTargets = @(
         @{ Host = 'api.ipify.org'; Path = '/' },
         @{ Host = 'checkip.amazonaws.com'; Path = '/' },
+        @{ Host = 'icanhazip.com'; Path = '/' },
+        @{ Host = 'ipinfo.io'; Path = '/ip' },
         @{ Host = 'ifconfig.me'; Path = '/ip' }
     )
-    foreach ($ep in $endpoints) {
+    foreach ($ep in $httpTargets) {
         $left = [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds
         if ($left -lt 1200) { break }
-        $body = Invoke-SocksHttpGet -SocksPort $SocksPort -TargetHost $ep.Host -TargetPort 80 -Path $ep.Path -TimeoutMs $left
+        $tryMs = $left
+        if ($tryMs -gt 3500) { $tryMs = 3500 }
+        $body = Invoke-SocksHttpGet -SocksPort $SocksPort -TargetHost $ep.Host -TargetPort 80 -Path $ep.Path -TimeoutMs $tryMs
         $ip = Get-IpFromText -Body $body
         if ($ip) { return $ip }
     }

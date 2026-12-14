@@ -14,9 +14,9 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\Common.ps1')
 
-# Папка комплекта: скрипт лежит в <LW-VPN>\vpn\scripts, значит <LW-VPN> — на два уровня выше.
+# Папка VPN: скрипт лежит в <LW-VPN>\vpn\scripts, значит <LW-VPN>\vpn — на один уровень выше.
 # Так пути можно не передавать через командную строку (пробелы/кириллица не сломают вызов).
-if (-not $VpnDir) { $VpnDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+if (-not $VpnDir) { $VpnDir = Split-Path -Parent $PSScriptRoot }
 if (-not $PreferredKey -and $env:LWVPN_PREFERRED_KEY) { $PreferredKey = [string]$env:LWVPN_PREFERRED_KEY }
 if (-not $LogDir) { $LogDir = Join-Path $VpnDir 'logs' }
 if (-not (Test-Path -LiteralPath $LogDir)) { [void](New-Item -ItemType Directory -Force -Path $LogDir) }
@@ -26,6 +26,7 @@ if (-not (Test-Path -LiteralPath $runtimeDir)) { [void](New-Item -ItemType Direc
 $xrayExe = Join-Path $VpnDir 'xray.exe'
 if (-not (Test-Path -LiteralPath $xrayExe)) {
     Write-Host ('Не найден xray.exe в папке ' + $VpnDir) -ForegroundColor Red
+    Write-Host 'Запусти «6 - Установить или обновить компоненты.cmd» — он сам скачает xray.exe.' -ForegroundColor Yellow
     exit 1
 }
 

@@ -1,0 +1,23 @@
+# Бинарники и браузер кладутся на флешку, в git их не тянем
+vpn/xray.exe
+vpn/xray.exe.*
+vpn/wintun.dll
+vpn/geoip.dat
+vpn/geosite.dat
+LibreWolf/
+LibreWolf-Portable.exe
+LibreWolf-Portable.ini
+LibreWolf-WinUpdater.exe
+librewolf.exe
+Profiles/
+lw-portable.version
+
+# Секреты и рабочее состояние. vpn/subscription.txt создаётся автоматически из
+# шаблона vpn/subscription.example.txt и содержит РЕАЛЬНУЮ ссылку — в git его нельзя.
+vpn/subscription.txt
+vpn/state.json
+vpn/sub/
+vpn/logs/
+vpn/runtime/
+*.pbak
+*.log

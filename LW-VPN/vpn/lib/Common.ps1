@@ -1013,7 +1013,7 @@ function New-XrayConfigObject {
                 listen   = '127.0.0.1'
                 port     = $SocksPort
                 protocol = 'socks'
-                settings = [ordered]@{ auth = 'noauth'; udp = $true; ip = '127.0.0.1' }
+                settings = [ordered]@{ auth = 'noauth'; udp = $false; ip = '127.0.0.1' }
             }
         )
         outbounds = @($outbound)

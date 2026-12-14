@@ -1026,31 +1026,26 @@ function Write-BrowserUserJs {
     # только в локальный SOCKS5 Xray. Если VPN не запущен — браузер просто
     # не откроет сайты, но НИКОГДА не пойдёт напрямую (никаких утечек IP/DNS).
     #
-    # Приватность: после закрытия браузера куки, сессии сайтов (токены входа),
-    # localStorage/IndexedDB, кэш, данные форм, разрешения и сохранённые пароли
-    # стираются (privacy.sanitize.sanitizeOnShutdown). История остаётся — она
-        '// Firefox 128+ uses the _v2 preferences instead of the ones above;',
-        '// Firefox 136+ splits history and downloads into browsingHistoryAndDownloads.',
-        ('user_pref("privacy.clearOnShutdown_v2.cookiesAndStorage", ' + $wipeCookies + ');'),
-        ('user_pref("privacy.clearOnShutdown_v2.cache", ' + $wipeOther + ');'),
-        ('user_pref("privacy.clearOnShutdown_v2.siteSettings", ' + $wipeOther + ');'),
-        'user_pref("privacy.clearOnShutdown_v2.browsingHistoryAndDownloads", false);',
-        ('user_pref("privacy.clearOnShutdown_v2.historyFormDataAndDownloads", false);'),
-    # лежит в профиле на флешке, а не на ПК. Если нужно оставаться в аккаунтах
-    # между запусками — переменная окружения LWVPN_KEEP_SESSION=1.
-    $keepSession = $false
+    # Данные пользователя остаются "при нём": профиль LibreWolf (куки, сессии
+    # сайтов, localStorage/IndexedDB, история, пароли) лежит в папке комплекта
+    # на флешке/SSD и НЕ стирается при закрытии браузера — вход в аккаунты
+    # сохраняется между запусками. Если сессию всё же нужно стирать при выходе
+    # (как в приватном режиме) — задай переменную окружения LWVPN_WIPE_SESSION=1.
+    $wipe = $false
     try {
-        if ([string]$env:LWVPN_KEEP_SESSION -and [string]$env:LWVPN_KEEP_SESSION -ne '0') { $keepSession = $true }
+        $ws = [string]$env:LWVPN_WIPE_SESSION
+        if ($ws -and $ws -ne '0') { $wipe = $true }
+        if ([string]$env:LWVPN_KEEP_SESSION -eq '0') { $wipe = $true }
     } catch { }
-    $sanitize = 'true'
-    $wipeCookies = 'true'
-    $wipeSessions = 'true'
-    $wipeOther = 'true'
-    if ($keepSession) {
-        $sanitize = 'false'
-        $wipeCookies = 'false'
-        $wipeSessions = 'false'
-        $wipeOther = 'false'
+    $sanitize = 'false'
+    $wipeCookies = 'false'
+    $wipeSessions = 'false'
+    $wipeOther = 'false'
+    if ($wipe) {
+        $sanitize = 'true'
+        $wipeCookies = 'true'
+        $wipeSessions = 'true'
+        $wipeOther = 'true'
     }
 
     # Скачиваемые файлы — в папку комплекта на флешке, а не в «Загрузки» на ПК.
@@ -1088,10 +1083,10 @@ function Write-BrowserUserJs {
         'user_pref("browser.cache.memory.enable", true);',
         'user_pref("browser.sessionstore.interval", 60000);',
         'user_pref("network.captive-portal-service.enabled", false);',
-        '// Nothing about the session is kept after the browser closes: cookies,',
-        '// site storage (localStorage/IndexedDB), HTTP cache, form data, permissions,',
-        '// saved passwords and auth tokens are wiped on shutdown. History itself is',
-        '// kept so the "history" tab still works, but it stays on the flash drive.',
+        '// The profile (cookies, site storage, history, saved logins) lives on the',
+        '// flash drive inside this folder and is kept between runs, so accounts stay',
+        '// signed in. Set LWVPN_WIPE_SESSION=1 to wipe the session on shutdown instead.',
+        ('user_pref("privacy.sanitize.sanitizeOnShutdown", ' + $sanitize + ');'),
         ('user_pref("privacy.clearOnShutdown.cookies", ' + $wipeCookies + ');'),
         ('user_pref("privacy.clearOnShutdown.sessions", ' + $wipeSessions + ');'),
         ('user_pref("privacy.clearOnShutdown.cache", ' + $wipeOther + ');'),
@@ -1100,8 +1095,12 @@ function Write-BrowserUserJs {
         ('user_pref("privacy.clearOnShutdown.siteSettings", ' + $wipeOther + ');'),
         'user_pref("privacy.clearOnShutdown.history", false);',
         ('user_pref("privacy.clearOnShutdown.downloads", ' + $wipeOther + ');'),
-        ('user_pref("privacy.sanitize.sanitizeOnShutdown", ' + $sanitize + ');'),
-        'user_pref("signon.rememberSignons", false);'
+        ('user_pref("privacy.clearOnShutdown_v2.cookiesAndStorage", ' + $wipeCookies + ');'),
+        ('user_pref("privacy.clearOnShutdown_v2.cache", ' + $wipeOther + ');'),
+        ('user_pref("privacy.clearOnShutdown_v2.siteSettings", ' + $wipeOther + ');'),
+        'user_pref("privacy.clearOnShutdown_v2.browsingHistoryAndDownloads", false);',
+        'user_pref("privacy.clearOnShutdown_v2.historyFormDataAndDownloads", false);',
+        'user_pref("signon.rememberSignons", true);'
     )
     if ($dlDir) {
         $lines += 'user_pref("browser.download.folderList", 2);'

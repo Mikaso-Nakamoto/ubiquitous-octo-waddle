@@ -52,6 +52,19 @@ try {
 $servers = @(Get-RealityServers -Links $links)
 Write-Host ''
 Write-Host ('  Ссылок в подписке: ' + $links.Count + ', подходит VLESS+REALITY (tcp): ' + $servers.Count) -ForegroundColor Green
+$clientFile = Join-Path $vpnDir 'sub\links.client'
+if (Test-Path -LiteralPath $clientFile) {
+    $clName = (Read-Utf8Text -Path $clientFile).Trim()
+    if ($clName) { Write-Host ('  Клиент, под которым сервер отдал список: ' + $clName) -ForegroundColor DarkGray }
+}
+if ($servers.Count -eq 0) {
+    Write-Host ''
+    Write-Host '  Сервер не отдал ни одного VLESS+REALITY сервера.' -ForegroundColor Yellow
+    Write-Host '  Что можно сделать:' -ForegroundColor Yellow
+    Write-Host '   1) Проверь ссылку подписки в личном кабинете (не истекла ли).' -ForegroundColor Yellow
+    Write-Host '   2) Посмотри, что ответил сервер: vpn\sub\last_response.txt и vpn\sub\sub_attempts.txt' -ForegroundColor Yellow
+    Write-Host '   3) Если сервер требует другой клиент/HWID — напиши, какие клиенты он поддерживает.' -ForegroundColor Yellow
+}
 $n = 0
 foreach ($s in $servers) {
     $n++

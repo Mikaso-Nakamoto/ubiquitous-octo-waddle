@@ -21,3 +21,4 @@ vpn/logs/
 vpn/runtime/
 *.pbak
 *.log
+vpn/hwid.txt

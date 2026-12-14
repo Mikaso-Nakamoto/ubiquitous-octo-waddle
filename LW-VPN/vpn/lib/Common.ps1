@@ -69,26 +69,183 @@ function Save-SubscriptionUrl {
     Write-Utf8NoBom -Path $p -Text (($lines -join "`r`n") + "`r`n")
 }
 
+function Get-StableHwid {
+    # Постоянный идентификатор устройства для подписок Happ/INCY (заголовок X-Hwid).
+    # Панели с лимитом устройств считают каждое значение нового HWID отдельным
+    # устройством, поэтому HWID должен быть одинаковым между запусками.
+    param([string]$VpnDir)
+    # Можно задать свой HWID (например, из приложения Happ) через переменную
+    # окружения LWVPN_HWID или файлом vpn\hwid.txt.
+    $envHwid = ''
+    try { $envHwid = [string]$env:LWVPN_HWID } catch { }
+    if ($envHwid -and $envHwid.Trim() -match '^[0-9a-fA-F-]{8,64}$') { return $envHwid.Trim() }
+    $p = Join-Path $VpnDir 'hwid.txt'
+    if (Test-Path -LiteralPath $p) {
+        try {
+            $v = (Read-Utf8Text -Path $p).Trim()
+            if ($v -match '^[0-9a-fA-F-]{8,64}$') { return $v }
+        } catch { }
+    }
+    $h = ''
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $seed = ''
+        try { $seed += [Environment]::MachineName } catch { }
+        try { $seed += '|' + [Environment]::UserName } catch { }
+        try { $seed += '|' + [Environment]::OSVersion.VersionString } catch { }
+        try { $seed += '|' + [Environment]::GetEnvironmentVariable('PROCESSOR_IDENTIFIER') } catch { }
+        if (-not $seed) { $seed = 'lw-vpn' }
+        $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes('lwvpn:' + $seed))
+        $h = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant().Substring(0, 32)
+    } catch { }
+    if (-not $h) {
+        $h = ([Guid]::NewGuid().ToString('N'))
+    }
+    try {
+        Write-Utf8NoBom -Path $p -Text ($h + "`r`n")
+    } catch { }
+    return $h
+}
+
+function Get-SubscriptionClientProfiles {
+    # Профили клиентов для запроса подписки. Многие панели (Remnawave, Marzban
+    # и т.п.) отдают список серверов только «своему» клиенту (Happ / INCY /
+    # v2rayN и т.д.), а остальным — заглушку. Поэтому пробуем по очереди.
+    # Возвращает список: имя, User-Agent, доп. заголовки.
+    param([string]$VpnDir)
+    $hwid = Get-StableHwid -VpnDir $VpnDir
+    $list = @()
+    $list += [pscustomobject]@{
+        Name    = 'Happ (Windows)'
+        UA      = 'Happ/4.5.6'
+        Headers = [ordered]@{
+            'X-Hwid'          = $hwid
+            'X-Device-Os'     = 'Windows'
+            'X-Ver-Os'        = '10'
+            'X-Device-Model'  = 'PC'
+            'X-Device-Locale' = 'ru_RU'
+        }
+    }
+    $list += [pscustomobject]@{
+        Name    = 'Happ (Android)'
+        UA      = 'Happ/4.5.6'
+        Headers = [ordered]@{
+            'X-Hwid'          = $hwid
+            'X-Device-Os'     = 'Android'
+            'X-Ver-Os'        = '14'
+            'X-Device-Model'  = 'Pixel 8'
+            'X-Device-Locale' = 'ru_RU'
+        }
+    }
+    $list += [pscustomobject]@{
+        Name    = 'INCY (Windows)'
+        UA      = 'INCY/3.8.10/Windows'
+        Headers = [ordered]@{
+            'X-Hwid'         = $hwid
+            'X-Device-Os'    = 'Windows'
+            'X-Ver-Os'       = '10'
+            'X-Device-Model' = 'PC'
+        }
+    }
+    $list += [pscustomobject]@{
+        Name    = 'INCY (iOS)'
+        UA      = 'INCY/2.5.1/ios'
+        Headers = [ordered]@{
+            'X-Hwid'      = $hwid
+            'X-Device-Os' = 'iOS'
+        }
+    }
+    $list += [pscustomobject]@{
+        Name    = 'v2rayN'
+        UA      = 'v2rayN/7.10.0'
+        Headers = [ordered]@{}
+    }
+    $list += [pscustomobject]@{
+        Name    = 'v2rayNG'
+        UA      = 'v2rayng/1.9.16'
+        Headers = [ordered]@{}
+    }
+    $list += [pscustomobject]@{
+        Name    = 'Clash Verge'
+        UA      = 'clash-verge/v2.0.0'
+        Headers = [ordered]@{}
+    }
+    $list += [pscustomobject]@{
+        Name    = 'sing-box'
+        UA      = 'sing-box/1.10.0'
+        Headers = [ordered]@{}
+    }
+    $list += [pscustomobject]@{
+        Name    = 'Без User-Agent (обычный запрос)'
+        UA      = ''
+        Headers = [ordered]@{}
+    }
+    return $list
+}
+
+function Invoke-HttpGetDetailed {
+    # HTTP GET с возможностью задать User-Agent и произвольные заголовки.
+    # Возвращает объект: Status, Text, Error. Исключений не бросает.
+    param([string]$Url, [string]$UserAgent = '', $Headers = $null, [int]$TimeoutMs = 10000)
+    $res = [pscustomobject]@{ Status = 0; Text = ''; Error = '' }
+    try {
+        Enable-Tls12
+        [System.Net.HttpWebRequest]$req = [System.Net.WebRequest]::Create($Url)
+        $req.Method = 'GET'
+        $req.Timeout = $TimeoutMs
+        $req.ReadWriteTimeout = $TimeoutMs
+        if ($UserAgent) { $req.UserAgent = $UserAgent }
+        $req.Accept = '*/*'
+        $req.AllowAutoRedirect = $true
+        if ($Headers) {
+            foreach ($k in $Headers.Keys) {
+                $req.Headers[[string]$k] = [string]$Headers[$k]
+            }
+        }
+        $resp = $req.GetResponse()
+        try {
+            $res.Status = [int]$resp.StatusCode
+            $stream = $resp.GetResponseStream()
+            $ms = New-Object System.IO.MemoryStream
+            $stream.CopyTo($ms)
+            $res.Text = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
+        } finally {
+            $resp.Close()
+        }
+    } catch {
+        # В PowerShell исключение из вызова .NET-метода бывает завёрнуто в
+        # MethodInvocationException — ищем WebException и внутри него.
+        $we = $null
+        $ex = $_.Exception
+        for ($depth = 0; $depth -lt 4 -and $ex; $depth++) {
+            if ($ex -is [System.Net.WebException]) { $we = $ex; break }
+            $ex = $ex.InnerException
+        }
+        if ($we) {
+            try {
+                if ($we.Response) {
+                    $res.Status = [int]$we.Response.StatusCode
+                    try {
+                        $rs = $we.Response.GetResponseStream()
+                        $ms2 = New-Object System.IO.MemoryStream
+                        $rs.CopyTo($ms2)
+                        $res.Text = [System.Text.Encoding]::UTF8.GetString($ms2.ToArray())
+                    } catch { }
+                }
+            } catch { }
+            $res.Error = $we.Message
+        } else {
+            $res.Error = $_.Exception.Message
+        }
+    }
+    return $res
+}
+
 function Invoke-HttpGetText {
     param([string]$Url, [string]$UserAgent = 'v2rayN/7.10.0', [int]$TimeoutMs = 10000)
-    Enable-Tls12
-    [System.Net.HttpWebRequest]$req = [System.Net.WebRequest]::Create($Url)
-    $req.Method = 'GET'
-    $req.Timeout = $TimeoutMs
-    $req.ReadWriteTimeout = $TimeoutMs
-    $req.UserAgent = $UserAgent
-    $req.Accept = '*/*'
-    $req.AllowAutoRedirect = $true
-    $resp = $req.GetResponse()
-    try {
-        $stream = $resp.GetResponseStream()
-        $ms = New-Object System.IO.MemoryStream
-        $stream.CopyTo($ms)
-        $bytes = $ms.ToArray()
-        return [System.Text.Encoding]::UTF8.GetString($bytes)
-    } finally {
-        $resp.Close()
-    }
+    $r = Invoke-HttpGetDetailed -Url $Url -UserAgent $UserAgent -TimeoutMs $TimeoutMs
+    if ($r.Error) { throw $r.Error }
+    return $r.Text
 }
 
 function ConvertFrom-SubscriptionText {
@@ -126,16 +283,50 @@ function Get-UrlHash {
 }
 
 function Update-SubscriptionCache {
+    # Скачивает подписку, перебирая профили клиентов (Happ/INCY/v2rayN/...).
+    # Сервер может отдавать заглушку вроде «security=none» для неподдерживаемых
+    # User-Agent, поэтому выбирается ответ с наибольшим числом VLESS+REALITY серверов.
     param([string]$VpnDir, [string]$Url)
-    $text = Invoke-HttpGetText -Url $Url -TimeoutMs 10000
     $subDir = Join-Path $VpnDir 'sub'
-    Write-Utf8NoBom -Path (Join-Path $subDir 'last_response.txt') -Text $text
-    $links = @(ConvertFrom-SubscriptionText -Text $text)
+    $profiles = @(Get-SubscriptionClientProfiles -VpnDir $VpnDir)
+    $links = @()
+    $chosen = $null
+    $bestScore = -1
+    $bestLinks = @()
+    $tried = @()
+    $lastText = ''
+    $lastErr = ''
+    foreach ($p in $profiles) {
+        $r = Invoke-HttpGetDetailed -Url $Url -UserAgent $p.UA -Headers $p.Headers -TimeoutMs 10000
+        $found = @()
+        $good = 0
+        if (-not $r.Error -and $r.Text) {
+            $found = @(ConvertFrom-SubscriptionText -Text $r.Text)
+            $good = @(Get-RealityServers -Links $found).Count
+        }
+        $tried += ($p.Name + ' (HTTP ' + $r.Status + ', ссылок: ' + $found.Count + ', REALITY: ' + $good + ')')
+        if ($r.Error) { $lastErr = $r.Error }
+        if ($r.Text) { $lastText = $r.Text }
+        # Оценка ответа: важнее всего число подходящих VLESS+REALITY серверов
+        # (заглушки «Приложение не поддерживается» — тоже vless-ссылки, но не REALITY).
+        $score = ($good * 1000) + $found.Count
+        if ($found.Count -gt 0 -and $score -gt $bestScore) {
+            $bestScore = $score
+            $bestLinks = $found
+            $chosen = $p
+        }
+        if ($good -gt 0) { break }
+    }
+    $links = $bestLinks
+    if ($lastText) { Write-Utf8NoBom -Path (Join-Path $subDir 'last_response.txt') -Text $lastText }
+    Write-Utf8NoBom -Path (Join-Path $subDir 'sub_attempts.txt') -Text (($tried -join "`r`n") + "`r`n")
     if ($links.Count -eq 0) {
-        throw 'Ответ подписки не содержит ссылок vless:// (сырой ответ сохранён в vpn\sub\last_response.txt). Возможно, ссылка отдаёт формат Clash/sing-box вместо списка vless-ссылок.'
+        if ($lastErr -and -not $lastText) { throw ('Не удалось скачать подписку: ' + $lastErr + ' (последний ответ: ' + ($tried -join ', ') + ')') }
+        throw ('Ответ подписки не содержит ссылок vless:// ни для одного из клиентов (' + ($tried -join ', ') + '). Сырой ответ сохранён в vpn\sub\last_response.txt.')
     }
     Write-Utf8NoBom -Path (Join-Path $subDir 'links.txt') -Text (($links -join "`r`n") + "`r`n")
     Write-Utf8NoBom -Path (Join-Path $subDir 'links.src') -Text (Get-UrlHash -Url $Url)
+    Write-Utf8NoBom -Path (Join-Path $subDir 'links.client') -Text ($chosen.Name + "`r`n")
     return $links
 }
 
@@ -145,7 +336,14 @@ function Get-SubscriptionLinks {
     $cache = Join-Path $subDir 'links.txt'
     $srcFile = Join-Path $subDir 'links.src'
     $url = Get-SubscriptionUrl -VpnDir $VpnDir
-    $hasCache = Test-Path -LiteralPath $cache
+    $hasCache = $false
+    if (Test-Path -LiteralPath $cache) {
+        try {
+            $cachedLinks = @(ConvertFrom-SubscriptionText -Text (Read-Utf8Text -Path $cache))
+            # Кэш с одними заглушками («Приложение не поддерживается») за рабочий не считаем
+            if (@(Get-RealityServers -Links $cachedLinks).Count -gt 0) { $hasCache = $true }
+        } catch { $hasCache = $false }
+    }
     if (-not $url) {
         if ($ForceRefresh) { throw 'Ссылка на подписку не задана (файл vpn\subscription.txt).' }
         if ($hasCache) { return @(ConvertFrom-SubscriptionText -Text (Read-Utf8Text -Path $cache)) }

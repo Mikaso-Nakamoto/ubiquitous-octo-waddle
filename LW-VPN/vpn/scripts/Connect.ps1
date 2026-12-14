@@ -63,6 +63,11 @@ if ($servers.Count -eq 0) {
     $parts = @()
     foreach ($k in $reasons.Keys) { $parts += ($k + ' x' + $reasons[$k]) }
     Write-Host ('В подписке ' + $links.Count + ' ссылок, но ни одной поддерживаемой VLESS+REALITY (tcp). Причины: ' + ($parts -join '; ')) -ForegroundColor Red
+    $stubNames = @(Get-SubscriptionStubNames -Links $links)
+    if ($stubNames.Count -gt 0) {
+        Write-Host ('Похоже, панель отдала заглушку: ' + ($stubNames -join ' | ')) -ForegroundColor Yellow
+        Write-Host 'Укажи HWID (x-hwid) из Happ/INCY: запусти «2 - Обновить подписку.cmd» и введи его, либо впиши в vpn\hwid.txt.' -ForegroundColor Yellow
+    }
     exit 1
 }
 

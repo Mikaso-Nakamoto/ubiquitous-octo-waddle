@@ -69,23 +69,59 @@ function Save-SubscriptionUrl {
     Write-Utf8NoBom -Path $p -Text (($lines -join "`r`n") + "`r`n")
 }
 
-function Get-StableHwid {
-    # Постоянный идентификатор устройства для подписок Happ/INCY (заголовок X-Hwid).
-    # Панели с лимитом устройств считают каждое значение нового HWID отдельным
-    # устройством, поэтому HWID должен быть одинаковым между запусками.
+function Get-NormalizedHwid {
+    # Проверяет HWID и убирает лишнее (пробелы, кавычки, фигурные скобки вокруг
+    # GUID). Значение НЕ переформатируется: панель запоминает HWID ровно таким,
+    # каким его увидела, поэтому 32 hex, UUID с дефисами и т.п. сохраняются как есть.
+    # Допустимые символы: A-Z a-z 0-9 = - (как требует Remnawave), длина 8-64.
+    # Пустая строка = значение не подходит.
+    param([string]$Value)
+    if (-not $Value) { return '' }
+    $v = $Value.Trim()
+    $v = $v.Trim('"', "'", ' ', "`t", "`r", "`n")
+    if ($v.StartsWith('{') -and $v.EndsWith('}') -and $v.Length -gt 2) {
+        $v = $v.Substring(1, $v.Length - 2).Trim()
+    }
+    if ($v -match '^[0-9A-Za-z=-]{8,64}$') { return $v }
+    return ''
+}
+
+function Get-ConfiguredHwid {
+    # HWID, который задал пользователь: переменная окружения LWVPN_HWID или
+    # файл vpn\hwid.txt. Если ничего не задано — пустая строка.
     param([string]$VpnDir)
-    # Можно задать свой HWID (например, из приложения Happ) через переменную
-    # окружения LWVPN_HWID или файлом vpn\hwid.txt.
     $envHwid = ''
-    try { $envHwid = [string]$env:LWVPN_HWID } catch { }
-    if ($envHwid -and $envHwid.Trim() -match '^[0-9a-fA-F-]{8,64}$') { return $envHwid.Trim() }
+    try { $envHwid = Get-NormalizedHwid -Value ([string]$env:LWVPN_HWID) } catch { }
+    if ($envHwid) { return $envHwid }
     $p = Join-Path $VpnDir 'hwid.txt'
     if (Test-Path -LiteralPath $p) {
         try {
-            $v = (Read-Utf8Text -Path $p).Trim()
-            if ($v -match '^[0-9a-fA-F-]{8,64}$') { return $v }
+            $v = Get-NormalizedHwid -Value (Read-Utf8Text -Path $p)
+            if ($v) { return $v }
         } catch { }
     }
+    return ''
+}
+
+function Save-ConfiguredHwid {
+    param([string]$VpnDir, [string]$Value)
+    $v = Get-NormalizedHwid -Value $Value
+    if (-not $v) { return '' }
+    Write-Utf8NoBom -Path (Join-Path $VpnDir 'hwid.txt') -Text ($v + "`r`n")
+    return $v
+}
+
+function Get-StableHwid {
+    # Постоянный идентификатор устройства для подписок Happ/INCY (заголовок x-hwid).
+    # Панели с лимитом устройств считают каждое новое значение x-hwid отдельным
+    # устройством, поэтому HWID должен быть одинаковым между запусками.
+    # Приоритет: 1) заданный пользователем (LWVPN_HWID или vpn\hwid.txt),
+    # 2) детерминированный GUID от параметров ПК — не меняется между запусками
+    #    даже если файл hwid.txt потерялся, 3) случайный GUID. Результат
+    # сохраняется в vpn\hwid.txt (файл на флешке → один и тот же HWID дома и в колледже).
+    param([string]$VpnDir)
+    $set = Get-ConfiguredHwid -VpnDir $VpnDir
+    if ($set) { return $set }
     $h = ''
     try {
         $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -96,63 +132,112 @@ function Get-StableHwid {
         try { $seed += '|' + [Environment]::GetEnvironmentVariable('PROCESSOR_IDENTIFIER') } catch { }
         if (-not $seed) { $seed = 'lw-vpn' }
         $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes('lwvpn:' + $seed))
-        $h = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant().Substring(0, 32)
+        $hex = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+        $h = $hex.Substring(0, 8) + '-' + $hex.Substring(8, 4) + '-' + $hex.Substring(12, 4) + '-' + $hex.Substring(16, 4) + '-' + $hex.Substring(20, 12)
     } catch { }
     if (-not $h) {
-        $h = ([Guid]::NewGuid().ToString('N'))
+        try { $h = [Guid]::NewGuid().ToString() } catch { $h = 'lwvpn-0000-0000' }
     }
-    try {
-        Write-Utf8NoBom -Path $p -Text ($h + "`r`n")
-    } catch { }
+    $h = Get-NormalizedHwid -Value $h
+    if (-not $h) { $h = 'lwvpn-0000-0000' }
+    try { Write-Utf8NoBom -Path (Join-Path $VpnDir 'hwid.txt') -Text ($h + "`r`n") } catch { }
     return $h
 }
 
+function Get-DeviceHeaderValues {
+    # Правдоподобные значения для заголовков x-device-os / x-ver-os / x-device-model /
+    # x-device-locale. Только ASCII: HttpWebRequest не принимает не-ASCII в заголовках.
+    $r = [pscustomobject]@{ Os = 'Windows'; OsVersion = '10'; Model = 'PC'; Locale = 'ru_RU' }
+    try {
+        if ([Environment]::OSVersion.Version.Build -ge 22000) { $r.OsVersion = '11' }
+    } catch { }
+    try {
+        $cn = [string]$env:COMPUTERNAME
+        if ($cn) {
+            $clean = ($cn -replace '[^A-Za-z0-9 _.-]', '')
+            if ($clean.Length -ge 1 -and $clean.Length -le 64) { $r.Model = $clean }
+        }
+    } catch { }
+    try {
+        $ci = [System.Globalization.CultureInfo]::CurrentUICulture
+        if ($ci -and $ci.Name) {
+            $loc = ($ci.Name -replace '[^A-Za-z0-9_]', '_')
+            if ($loc.Length -ge 2 -and $loc.Length -le 16) { $r.Locale = $loc }
+        }
+    } catch { }
+    return $r
+}
+
 function Get-SubscriptionClientProfiles {
-    # Профили клиентов для запроса подписки. Многие панели (Remnawave, Marzban
-    # и т.п.) отдают список серверов только «своему» клиенту (Happ / INCY /
-    # v2rayN и т.д.), а остальным — заглушку. Поэтому пробуем по очереди.
-    # Возвращает список: имя, User-Agent, доп. заголовки.
+    # Профили клиентов для запроса подписки. Панели (Remnawave и т.п.) отдают
+    # список серверов только «своему» клиенту (INCY / Happ / v2RayTun), а
+    # остальным — заглушку «Приложение не поддерживается» / «Используйте INCY
+    # или Happ». Профили пробуются по очереди, от самого вероятного; перебор
+    # останавливается на первом ответе с настоящими VLESS+REALITY серверами.
+    # Возвращает список: Name, UA, Headers.
     param([string]$VpnDir)
     $hwid = Get-StableHwid -VpnDir $VpnDir
+    $dev = Get-DeviceHeaderValues
     $list = @()
+    # 1) Ровно тот запрос, которым подписку забирал рабочий клиент прошлых версий:
+    #    INCY + x-hwid. Если HWID панели знаком — ответ придёт сразу.
+    $list += [pscustomobject]@{
+        Name    = 'INCY 3.0.28 (только x-hwid)'
+        UA      = 'INCY/3.0.28'
+        Headers = [ordered]@{ 'x-hwid' = $hwid }
+    }
+    $list += [pscustomobject]@{
+        Name    = 'INCY (Windows)'
+        UA      = 'INCY/3.8.10/Windows'
+        Headers = [ordered]@{
+            'x-hwid'         = $hwid
+            'x-device-os'    = 'Windows'
+            'x-ver-os'       = $dev.OsVersion
+            'x-device-model' = $dev.Model
+            'x-app-version'  = '3.8.10'
+        }
+    }
     $list += [pscustomobject]@{
         Name    = 'Happ (Windows)'
         UA      = 'Happ/4.5.6'
         Headers = [ordered]@{
-            'X-Hwid'          = $hwid
-            'X-Device-Os'     = 'Windows'
-            'X-Ver-Os'        = '10'
-            'X-Device-Model'  = 'PC'
-            'X-Device-Locale' = 'ru_RU'
+            'x-hwid'          = $hwid
+            'x-device-os'     = 'Windows'
+            'x-ver-os'        = $dev.OsVersion
+            'x-device-model'  = $dev.Model
+            'x-device-locale' = $dev.Locale
+            'x-app-version'   = '4.5.6'
         }
     }
     $list += [pscustomobject]@{
         Name    = 'Happ (Android)'
         UA      = 'Happ/4.5.6'
         Headers = [ordered]@{
-            'X-Hwid'          = $hwid
-            'X-Device-Os'     = 'Android'
-            'X-Ver-Os'        = '14'
-            'X-Device-Model'  = 'Pixel 8'
-            'X-Device-Locale' = 'ru_RU'
-        }
-    }
-    $list += [pscustomobject]@{
-        Name    = 'INCY (Windows)'
-        UA      = 'INCY/3.8.10/Windows'
-        Headers = [ordered]@{
-            'X-Hwid'         = $hwid
-            'X-Device-Os'    = 'Windows'
-            'X-Ver-Os'       = '10'
-            'X-Device-Model' = 'PC'
+            'x-hwid'          = $hwid
+            'x-device-os'     = 'Android'
+            'x-ver-os'        = '14'
+            'x-device-model'  = 'Pixel 8'
+            'x-device-locale' = 'ru_RU'
+            'x-app-version'   = '4.5.6'
         }
     }
     $list += [pscustomobject]@{
         Name    = 'INCY (iOS)'
         UA      = 'INCY/2.5.1/ios'
         Headers = [ordered]@{
-            'X-Hwid'      = $hwid
-            'X-Device-Os' = 'iOS'
+            'x-hwid'      = $hwid
+            'x-device-os' = 'iOS'
+        }
+    }
+    $list += [pscustomobject]@{
+        Name    = 'v2RayTun'
+        UA      = 'v2raytun/2.3.5'
+        Headers = [ordered]@{
+            'x-hwid'         = $hwid
+            'x-device-os'    = 'Windows'
+            'x-ver-os'       = $dev.OsVersion
+            'x-device-model' = $dev.Model
+            'x-app-version'  = '2.3.5'
         }
     }
     $list += [pscustomobject]@{
@@ -180,14 +265,28 @@ function Get-SubscriptionClientProfiles {
         UA      = ''
         Headers = [ordered]@{}
     }
+    # Необязательный свой профиль: LWVPN_SUB_UA=INCY/3.0.28 (работает вместе с LWVPN_HWID).
+    try {
+        $customUa = [string]$env:LWVPN_SUB_UA
+        if ($customUa -and $customUa.Trim()) {
+            $cu = ($customUa.Trim() -replace '[^\x20-\x7E]', '')
+            if ($cu) {
+                $list = @([pscustomobject]@{
+                    Name    = 'Свой User-Agent (LWVPN_SUB_UA)'
+                    UA      = $cu
+                    Headers = [ordered]@{ 'x-hwid' = $hwid }
+                }) + $list
+            }
+        }
+    } catch { }
     return $list
 }
 
 function Invoke-HttpGetDetailed {
     # HTTP GET с возможностью задать User-Agent и произвольные заголовки.
-    # Возвращает объект: Status, Text, Error. Исключений не бросает.
+    # Возвращает объект: Status, Text, Error, Headers. Исключений не бросает.
     param([string]$Url, [string]$UserAgent = '', $Headers = $null, [int]$TimeoutMs = 10000)
-    $res = [pscustomobject]@{ Status = 0; Text = ''; Error = '' }
+    $res = [pscustomobject]@{ Status = 0; Text = ''; Error = ''; Headers = @{} }
     try {
         Enable-Tls12
         [System.Net.HttpWebRequest]$req = [System.Net.WebRequest]::Create($Url)
@@ -199,12 +298,18 @@ function Invoke-HttpGetDetailed {
         $req.AllowAutoRedirect = $true
         if ($Headers) {
             foreach ($k in $Headers.Keys) {
-                $req.Headers[[string]$k] = [string]$Headers[$k]
+                $hv = [string]$Headers[$k]
+                # HttpWebRequest не принимает не-ASCII в значениях заголовков
+                $hv = ($hv -replace '[^\x20-\x7E]', '')
+                if ($hv) { $req.Headers[[string]$k] = $hv }
             }
         }
         $resp = $req.GetResponse()
         try {
             $res.Status = [int]$resp.StatusCode
+            try {
+                foreach ($hk in $resp.Headers.AllKeys) { $res.Headers[[string]$hk] = [string]$resp.Headers[$hk] }
+            } catch { }
             $stream = $resp.GetResponseStream()
             $ms = New-Object System.IO.MemoryStream
             $stream.CopyTo($ms)
@@ -225,6 +330,9 @@ function Invoke-HttpGetDetailed {
             try {
                 if ($we.Response) {
                     $res.Status = [int]$we.Response.StatusCode
+                    try {
+                        foreach ($hk in $we.Response.Headers.AllKeys) { $res.Headers[[string]$hk] = [string]$we.Response.Headers[$hk] }
+                    } catch { }
                     try {
                         $rs = $we.Response.GetResponseStream()
                         $ms2 = New-Object System.IO.MemoryStream
@@ -248,10 +356,125 @@ function Invoke-HttpGetText {
     return $r.Text
 }
 
+function ConvertFrom-XrayJsonText {
+    # Панели (Remnawave и т.п.) для Happ/INCY могут отдавать не список vless://,
+    # а JSON: массив Xray-конфигов ({"remarks": ..., "outbounds": [...]}) или
+    # отдельные VLESS-outbound'ы (в т.ч. в стиле sing-box: type/server/uuid/tls).
+    # Функция вытаскивает из них ссылки vless://..., чтобы остальная часть
+    # скрипта работала одинаково с любым форматом.
+    param([string]$Text)
+    $links = @()
+    if (-not $Text) { return $links }
+    $trim = $Text.Trim()
+    if (-not ($trim.StartsWith('[') -or $trim.StartsWith('{'))) { return $links }
+    $obj = $null
+    try { $obj = ConvertFrom-Json -InputObject $trim } catch { return $links }
+    if ($null -eq $obj) { return $links }
+    $items = @($obj)
+    foreach ($item in $items) {
+        if ($null -eq $item) { continue }
+        $remarks = ''
+        try { if ($item.remarks) { $remarks = [string]$item.remarks } } catch { }
+        $outs = @()
+        try {
+            if ($item.outbounds) { $outs = @($item.outbounds) }
+            elseif ($item.config -and $item.config.outbounds) { $outs = @($item.config.outbounds) }
+            elseif ($item.proxy) { $outs = @($item) }
+        } catch { }
+        foreach ($o in $outs) {
+            if ($null -eq $o) { continue }
+            $proto = ''
+            try { if ($o.protocol) { $proto = ([string]$o.protocol).ToLowerInvariant() } } catch { }
+            try { if (-not $proto -and $o.type) { $proto = ([string]$o.type).ToLowerInvariant() } } catch { }
+            if ($proto -ne 'vless') { continue }
+
+            $addr = ''; $port = 0; $id = ''; $flow = ''; $enc = 'none'
+            $net = 'tcp'; $sec = 'none'; $sni = ''; $fp = ''; $pbk = ''; $sid = ''; $spx = ''
+            # --- Xray-конфиг: settings.vnext[0] + streamSettings ---
+            try {
+                if ($o.settings -and $o.settings.vnext) {
+                    $vn = @($o.settings.vnext)[0]
+                    if ($vn) {
+                        if ($vn.address) { $addr = [string]$vn.address }
+                        if ($vn.port) { $port = [int]$vn.port }
+                        $u = @($vn.users)[0]
+                        if ($u) {
+                            if ($u.id) { $id = [string]$u.id }
+                            if ($u.flow) { $flow = [string]$u.flow }
+                            if ($u.encryption) { $enc = [string]$u.encryption }
+                        }
+                    }
+                }
+            } catch { }
+            try {
+                if ($o.streamSettings) {
+                    $ss = $o.streamSettings
+                    if ($ss.network) { $net = ([string]$ss.network).ToLowerInvariant() }
+                    if ($ss.security) { $sec = ([string]$ss.security).ToLowerInvariant() }
+                    if ($ss.realitySettings) {
+                        $rs = $ss.realitySettings
+                        if ($rs.serverName) { $sni = [string]$rs.serverName }
+                        if ($rs.fingerprint) { $fp = [string]$rs.fingerprint }
+                        if ($rs.password) { $pbk = [string]$rs.password }
+                        elseif ($rs.publicKey) { $pbk = [string]$rs.publicKey }
+                        if ($rs.shortId) { $sid = [string]$rs.shortId }
+                        if ($rs.spiderX) { $spx = [string]$rs.spiderX }
+                    }
+                }
+            } catch { }
+            # --- sing-box / плоский формат: server/server_port/uuid/tls ---
+            try {
+                if (-not $addr -and $o.server) { $addr = [string]$o.server }
+                if (($port -le 0) -and $o.server_port) { $port = [int]$o.server_port }
+                if (-not $id -and $o.uuid) { $id = [string]$o.uuid }
+                if (-not $flow -and $o.flow) { $flow = [string]$o.flow }
+                if ($o.transport -and $o.transport.type) { $net = ([string]$o.transport.type).ToLowerInvariant() }
+                if ($o.tls) {
+                    $tl = $o.tls
+                    if ($tl.reality -and $tl.reality.enabled -eq $true) { $sec = 'reality' }
+                    elseif ($tl.enabled -eq $true -and $sec -eq 'none') { $sec = 'tls' }
+                    if ($tl.server_name) { $sni = [string]$tl.server_name }
+                    if ($tl.utls -and $tl.utls.fingerprint) { $fp = [string]$tl.utls.fingerprint }
+                    if ($tl.reality) {
+                        if ($tl.reality.public_key) { $pbk = [string]$tl.reality.public_key }
+                        if ($tl.reality.short_id) { $sid = [string]$tl.reality.short_id }
+                    }
+                }
+            } catch { }
+
+            if (-not $addr -or $port -le 0 -or -not $id) { continue }
+            # Интересны только REALITY-узлы; остальные в списке не нужны.
+            if ($sec -ne 'reality' -or -not $pbk -or -not $sni) { continue }
+            $name = $remarks
+            try { if ($o.tag -and ([string]$o.tag) -notmatch '^(proxy|tunnel|out|vless|main)$') { $name = [string]$o.tag } } catch { }
+            if (-not $name) { $name = $addr + ':' + $port }
+            $hostPart = $addr
+            if ($hostPart -match ':' -and -not $hostPart.StartsWith('[')) { $hostPart = '[' + $hostPart + ']' }
+            $q = 'encryption=' + [System.Uri]::EscapeDataString($enc) + '&type=' + [System.Uri]::EscapeDataString($net)
+            if ($flow) { $q += '&flow=' + [System.Uri]::EscapeDataString($flow) }
+            $q += '&security=reality'
+            $q += '&sni=' + [System.Uri]::EscapeDataString($sni)
+            if ($fp) { $q += '&fp=' + [System.Uri]::EscapeDataString($fp) }
+            $q += '&pbk=' + [System.Uri]::EscapeDataString($pbk)
+            if ($sid) { $q += '&sid=' + [System.Uri]::EscapeDataString($sid) }
+            if ($spx) { $q += '&spx=' + [System.Uri]::EscapeDataString($spx) }
+            $link = 'vless://' + [System.Uri]::EscapeDataString($id) + '@' + $hostPart + ':' + [string]$port + '?' + $q + '#' + [System.Uri]::EscapeDataString($name)
+            $links += $link
+        }
+    }
+    return $links
+}
+
 function ConvertFrom-SubscriptionText {
     param([string]$Text)
     if (-not $Text) { return @() }
     $links = @()
+    $trim = $Text.Trim()
+    # 0) Ответ — JSON (Xray-конфиги / sing-box outbounds)
+    if ($trim.StartsWith('[') -or $trim.StartsWith('{')) {
+        $j = @(ConvertFrom-XrayJsonText -Text $Text)
+        if ($j.Count -gt 0) { return $j }
+    }
     # 1) Ответ уже содержит ссылки как текст
     $found = [regex]::Matches($Text, 'vless://[^\s"''<>]+', 'IgnoreCase')
     if ($found.Count -gt 0) {
@@ -267,9 +490,25 @@ function ConvertFrom-SubscriptionText {
     } catch {
         return @()
     }
+    # 2a) Внутри base64 может быть JSON
+    $dtrim = $decoded.Trim()
+    if ($dtrim.StartsWith('[') -or $dtrim.StartsWith('{')) {
+        $j = @(ConvertFrom-XrayJsonText -Text $decoded)
+        if ($j.Count -gt 0) { return $j }
+    }
+    # 2b) Или обычный список vless://
     $found = [regex]::Matches($decoded, 'vless://[^\s"''<>]+', 'IgnoreCase')
     foreach ($m in $found) { $links += $m.Value }
     return $links
+}
+
+function Get-SubscriptionCacheKey {
+    # Ключ кэша подписки: ссылка + HWID. Если сменилась ссылка ИЛИ HWID,
+    # старый список серверов не используем — качаем заново.
+    param([string]$VpnDir, [string]$Url)
+    $h = ''
+    try { $h = Get-ConfiguredHwid -VpnDir $VpnDir } catch { }
+    return (Get-UrlHash -Url ($Url + '|hwid|' + $h))
 }
 
 function Get-UrlHash {
@@ -282,50 +521,263 @@ function Get-UrlHash {
     } catch { return '' }
 }
 
+function Get-HwidStatusNote {
+    # Расшифровка заголовков ответа Remnawave-подобных панелей про HWID.
+    param($Headers)
+    if (-not $Headers) { return '' }
+    $notes = @()
+    try {
+        $v = ''
+        if ($Headers.ContainsKey('x-hwid-max-devices-reached')) { $v = [string]$Headers['x-hwid-max-devices-reached'] }
+        if ($v -match '^(true|1|yes|on)$') { $notes += 'лимит устройств исчерпан' }
+        $v = ''
+        if ($Headers.ContainsKey('x-hwid-not-supported')) { $v = [string]$Headers['x-hwid-not-supported'] }
+        if ($v -match '^(true|1|yes|on)$') { $notes += 'HWID не принят' }
+        $v = ''
+        if ($Headers.ContainsKey('x-hwid-limit')) { $v = [string]$Headers['x-hwid-limit'] }
+        if ($v -match '^(true|1|yes|on)$') { $notes += 'лимит устройств' }
+        $v = ''
+        if ($Headers.ContainsKey('x-hwid-active')) { $v = [string]$Headers['x-hwid-active'] }
+        if ($v -match '^(true|1|yes|on)$') { $notes += 'HWID-лимит активен' }
+    } catch { }
+    return ($notes -join ', ')
+}
+
+function Get-SubscriptionStubNames {
+    # Имена ссылок-заглушек, которые панель отдаёт вместо серверов
+    # («❌ Приложение не поддерживается», «Используйте INCY или Happ» и т.п.).
+    param($Links)
+    $names = @()
+    foreach ($lnk in @($Links)) {
+        $s = Parse-VlessLink -Link $lnk -Index 0
+        if ($null -eq $s) { continue }
+        $isStub = $false
+        if ($s.Host -eq '0.0.0.0' -or $s.Host -eq '::' -or $s.Host -eq 'example.com') { $isStub = $true }
+        if ($s.Port -le 1) { $isStub = $true }
+        if ($s.Uuid -match '^0+(-0+)*$') { $isStub = $true }
+        $nm = ([string]$s.Name).ToLowerInvariant()
+        if ($nm -match 'не поддерживается|not supported|установите|используйте|hwid|обновите') { $isStub = $true }
+        if ($isStub -and ($names -notcontains $s.Name)) { $names += $s.Name }
+    }
+    return $names
+}
+
+function Get-RunningSocksPort {
+    # Порт локального SOCKS5 уже запущенного xray.exe этого комплекта (runtime\active.json
+    # + живой процесс + порт слушается). 0 = туннеля нет.
+    param([string]$VpnDir)
+    try {
+        $p = Join-Path $VpnDir 'runtime\active.json'
+        if (-not (Test-Path -LiteralPath $p)) { return 0 }
+        $o = ConvertFrom-Json (Read-Utf8Text -Path $p)
+        if (-not $o -or -not $o.pid -or -not $o.socksPort) { return 0 }
+        $alive = $false
+        try {
+            $proc = [System.Diagnostics.Process]::GetProcessById([int]$o.pid)
+            if ($proc -and -not $proc.HasExited) { $alive = $true }
+        } catch { $alive = $false }
+        if (-not $alive) { return 0 }
+        $port = [int]$o.socksPort
+        if ($port -lt 1 -or $port -gt 65535) { return 0 }
+        if (-not (Test-TcpPortInUse -Port $port)) { return 0 }
+        return $port
+    } catch { return 0 }
+}
+
+function Invoke-CurlViaSocks {
+    # HTTP GET через локальный SOCKS5 (socks5h — DNS решает сервер) с помощью curl.exe.
+    # Нужен только как запасной путь: когда домен подписки напрямую недоступен
+    # (блокировка провайдером), но VPN уже поднят. Возвращает Status, Text, Error, Headers.
+    param([string]$Url, [string]$UserAgent = '', $Headers = $null, [int]$SocksPort = 0, [int]$TimeoutMs = 15000)
+    $res = [pscustomobject]@{ Status = 0; Text = ''; Error = ''; Headers = @{} }
+    try {
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        if (-not (Test-Path -LiteralPath $curl)) { $res.Error = 'curl.exe не найден'; return $res }
+        if ($SocksPort -lt 1) { $res.Error = 'SOCKS-порт не задан'; return $res }
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $curl
+        $sec = [int][Math]::Max(3, [Math]::Ceiling($TimeoutMs / 1000.0))
+        $curlArgs = @('-s', '-L', '--max-time', [string]$sec, '--socks5-hostname', ('127.0.0.1:' + $SocksPort), "-w", "`n__LW_HTTP__:%{http_code}", '-o', '-')
+        if ($UserAgent) { $curlArgs += @('-A', $UserAgent) }
+        if ($Headers) {
+            foreach ($k in $Headers.Keys) {
+                $hv = ([string]$Headers[$k]) -replace '[^\x20-\x7E]', ''
+                if ($hv) { $curlArgs += @('-H', ([string]$k + ': ' + $hv)) }
+            }
+        }
+        $curlArgs += $Url
+        $quoted = @()
+        foreach ($a in $curlArgs) { $quoted += ('"' + ([string]$a).Replace('"', '\"') + '"') }
+        $psi.Arguments = ($quoted -join ' ')
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        if (-not $p.WaitForExit($TimeoutMs + 2000)) {
+            try { $p.Kill() } catch { }
+            $res.Error = 'curl: таймаут'
+            return $res
+        }
+        $txt = $outTask.GetAwaiter().GetResult()
+        $bi = $txt.LastIndexOf('__LW_HTTP__:')
+        if ($bi -ge 0) {
+            $code = $txt.Substring($bi + 12).Trim()
+            $txt = $txt.Substring(0, $bi)
+            $n = 0
+            if ([int]::TryParse($code, [ref]$n)) { $res.Status = $n }
+        }
+        $txt = $txt.TrimStart("`r", "`n")
+        $res.Text = $txt
+        if ($res.Status -lt 200 -or $res.Status -ge 400) {
+            if ($res.Status -ge 400) { $res.Error = 'curl: HTTP ' + $res.Status } else { $res.Error = 'curl: нет ответа' }
+        }
+    } catch {
+        $res.Error = $_.Exception.Message
+    }
+    return $res
+}
+
 function Update-SubscriptionCache {
-    # Скачивает подписку, перебирая профили клиентов (Happ/INCY/v2rayN/...).
-    # Сервер может отдавать заглушку вроде «security=none» для неподдерживаемых
-    # User-Agent, поэтому выбирается ответ с наибольшим числом VLESS+REALITY серверов.
+    # Скачивает подписку, перебирая профили клиентов (INCY/Happ/v2RayTun/...).
+    # Панель может отдавать заглушку «Приложение не поддерживается / Используйте
+    # INCY или Happ» — для незнакомого клиента, чужого или неверного по формату
+    # HWID, либо когда исчерпан лимит устройств. Поэтому берётся ответ с
+    # наибольшим числом настоящих VLESS+REALITY серверов; перебор
+    # останавливается на первом таком ответе.
     param([string]$VpnDir, [string]$Url)
     $subDir = Join-Path $VpnDir 'sub'
     $profiles = @(Get-SubscriptionClientProfiles -VpnDir $VpnDir)
-    $links = @()
     $chosen = $null
     $bestScore = -1
     $bestLinks = @()
+    $bestHint = ''
+    $bestHeaders = $null
+    $bestText = ''
     $tried = @()
-    $lastText = ''
     $lastErr = ''
+    $anyHttpAnswer = $false
+    $connFail = 0
     foreach ($p in $profiles) {
+        # Если два запроса подряд вообще не дошли до сервера (сеть/блокировка),
+        # не ждём по 10 секунд на каждый из оставшихся профилей — переходим
+        # к запасному пути (через VPN, если он поднят).
+        if ($connFail -ge 2) { break }
         $r = Invoke-HttpGetDetailed -Url $Url -UserAgent $p.UA -Headers $p.Headers -TimeoutMs 10000
+        if ($r.Status -eq 0 -and $r.Error) { $connFail++ } else { $connFail = 0 }
         $found = @()
         $good = 0
-        if (-not $r.Error -and $r.Text) {
+        $hint = ''
+        if ($r.Status -ge 200 -and $r.Status -lt 400) { $anyHttpAnswer = $true }
+        if ($r.Text) {
             $found = @(ConvertFrom-SubscriptionText -Text $r.Text)
             $good = @(Get-RealityServers -Links $found).Count
+            $hint = Get-HwidStatusNote -Headers $r.Headers
         }
-        $tried += ($p.Name + ' (HTTP ' + $r.Status + ', ссылок: ' + $found.Count + ', REALITY: ' + $good + ')')
+        $line = $p.Name + ' (HTTP ' + $r.Status + ', ссылок: ' + $found.Count + ', REALITY: ' + $good
+        if ($hint) { $line += ', HWID: ' + $hint }
+        if ($r.Error) { $line += ', ошибка: ' + $r.Error }
+        $tried += ($line + ')')
         if ($r.Error) { $lastErr = $r.Error }
-        if ($r.Text) { $lastText = $r.Text }
-        # Оценка ответа: важнее всего число подходящих VLESS+REALITY серверов
+        # Оценка: важнее всего число подходящих VLESS+REALITY серверов
         # (заглушки «Приложение не поддерживается» — тоже vless-ссылки, но не REALITY).
         $score = ($good * 1000) + $found.Count
         if ($found.Count -gt 0 -and $score -gt $bestScore) {
             $bestScore = $score
             $bestLinks = $found
             $chosen = $p
+            $bestHint = $hint
+            $bestHeaders = $r.Headers
+            $bestText = $r.Text
         }
         if ($good -gt 0) { break }
     }
-    $links = $bestLinks
-    if ($lastText) { Write-Utf8NoBom -Path (Join-Path $subDir 'last_response.txt') -Text $lastText }
-    Write-Utf8NoBom -Path (Join-Path $subDir 'sub_attempts.txt') -Text (($tried -join "`r`n") + "`r`n")
-    if ($links.Count -eq 0) {
-        if ($lastErr -and -not $lastText) { throw ('Не удалось скачать подписку: ' + $lastErr + ' (последний ответ: ' + ($tried -join ', ') + ')') }
-        throw ('Ответ подписки не содержит ссылок vless:// ни для одного из клиентов (' + ($tried -join ', ') + '). Сырой ответ сохранён в vpn\sub\last_response.txt.')
+    $links = @($bestLinks)
+    $goodCount = @(Get-RealityServers -Links $links).Count
+
+    # Запасной путь: если напрямую ни один клиент не ответил (сеть/блокировка домена
+    # подписки), но VPN уже поднят — пробуем те же запросы через локальный SOCKS5
+    # (как socks5h: DNS решает сервер). Через туннель берём ответ даже без REALITY,
+    # чтобы увидеть заглушку/диагностику сервера.
+    if (-not $anyHttpAnswer -and @($bestLinks).Count -eq 0) {
+        $socksPort = 0
+        try { $socksPort = Get-RunningSocksPort -VpnDir $VpnDir } catch { $socksPort = 0 }
+        if ($socksPort -gt 0) {
+            $via = @()
+            foreach ($p in $profiles) {
+                if ($via.Count -ge 4) { break }
+                $via += $p
+            }
+            foreach ($p in $via) {
+                $r = Invoke-CurlViaSocks -Url $Url -UserAgent $p.UA -Headers $p.Headers -SocksPort $socksPort -TimeoutMs 15000
+                $found = @()
+                $good2 = 0
+                $hint2 = ''
+                if ($r.Text) {
+                    $found = @(ConvertFrom-SubscriptionText -Text $r.Text)
+                    $good2 = @(Get-RealityServers -Links $found).Count
+                }
+                $line2 = 'через VPN ' + $p.Name + ' (HTTP ' + $r.Status + ', ссылок: ' + $found.Count + ', REALITY: ' + $good2
+                if ($r.Error) { $line2 += ', ошибка: ' + $r.Error }
+                $tried += ($line2 + ')')
+                if ($r.Error) { $lastErr = $r.Error }
+                $score2 = ($good2 * 1000) + $found.Count
+                if ($found.Count -gt 0 -and $score2 -gt $bestScore) {
+                    $bestScore = $score2
+                    $bestLinks = $found
+                    $chosen = $p
+                    $bestHint = $hint2
+                    $bestHeaders = $r.Headers
+                    $bestText = $r.Text
+                }
+                if ($good2 -gt 0) { break }
+            }
+            $links = @($bestLinks)
+            $goodCount = @(Get-RealityServers -Links $links).Count
+        }
     }
+
+    # Диагностика: сырой ответ, заголовки, что ответил каждый клиент.
+    if ($bestText) { Write-Utf8NoBom -Path (Join-Path $subDir 'last_response.txt') -Text $bestText }
+    if ($bestHeaders) {
+        $hlines = @()
+        try {
+            foreach ($hk in $bestHeaders.Keys) { $hlines += ([string]$hk + ': ' + [string]$bestHeaders[$hk]) }
+        } catch { }
+        if ($hlines.Count -gt 0) {
+            Write-Utf8NoBom -Path (Join-Path $subDir 'last_headers.txt') -Text (($hlines -join "`r`n") + "`r`n")
+        }
+    }
+    Write-Utf8NoBom -Path (Join-Path $subDir 'sub_attempts.txt') -Text (($tried -join "`r`n") + "`r`n")
+    $hwidNoteFile = Join-Path $subDir 'hwid_status.txt'
+    if ($bestHint) {
+        Write-Utf8NoBom -Path $hwidNoteFile -Text ($bestHint + "`r`n")
+    } else {
+        try { if (Test-Path -LiteralPath $hwidNoteFile) { Remove-Item -LiteralPath $hwidNoteFile -Force } } catch { }
+    }
+
+    if ($links.Count -eq 0) {
+        if ($lastErr -and -not $bestText) { throw ('Не удалось скачать подписку: ' + $lastErr + ' (' + ($tried -join '; ') + ')') }
+        throw ('Ответ подписки не содержит ссылок vless:// ни для одного из клиентов (' + ($tried -join '; ') + '). Сырой ответ сохранён в vpn\sub\last_response.txt.')
+    }
+    if ($goodCount -eq 0) {
+        # Панель ответила только заглушками. Рабочий кэш (links.txt) НЕ портим —
+        # сохраняем заглушки отдельно для разбора.
+        Write-Utf8NoBom -Path (Join-Path $subDir 'stub_links.txt') -Text (($links -join "`r`n") + "`r`n")
+        $stubNames = @(Get-SubscriptionStubNames -Links $links)
+        $msg = 'Панель отдала заглушку вместо серверов'
+        if ($stubNames.Count -gt 0) { $msg += ': ' + ($stubNames -join ' | ') }
+        $msg += '. Это значит, что панель не узнала клиента или устройство.'
+        if ($bestHint) { $msg += ' Заголовки HWID от сервера: ' + $bestHint + '.' }
+        $msg += ' Укажи свой HWID (x-hwid): запусти «2 - Обновить подписку.cmd» и введи HWID/UUID из Happ/INCY или из старых версий, либо впиши его в vpn\hwid.txt. Диагностика: vpn\sub\sub_attempts.txt, last_headers.txt'
+        throw $msg
+    }
+
+    # Есть настоящие серверы — обновляем кэш.
+    try { if (Test-Path -LiteralPath (Join-Path $subDir 'stub_links.txt')) { Remove-Item -LiteralPath (Join-Path $subDir 'stub_links.txt') -Force } } catch { }
     Write-Utf8NoBom -Path (Join-Path $subDir 'links.txt') -Text (($links -join "`r`n") + "`r`n")
-    Write-Utf8NoBom -Path (Join-Path $subDir 'links.src') -Text (Get-UrlHash -Url $Url)
+    Write-Utf8NoBom -Path (Join-Path $subDir 'links.src') -Text (Get-SubscriptionCacheKey -VpnDir $VpnDir -Url $Url)
     Write-Utf8NoBom -Path (Join-Path $subDir 'links.client') -Text ($chosen.Name + "`r`n")
     return $links
 }
@@ -357,7 +809,7 @@ function Get-SubscriptionLinks {
             # Ссылка в subscription.txt сменилась — кэш от старой ссылки не используем
             if (Test-Path -LiteralPath $srcFile) {
                 $oldHash = (Read-Utf8Text -Path $srcFile).Trim()
-                if ($oldHash -and $oldHash -ne (Get-UrlHash -Url $url)) { $needRefresh = $true }
+                if ($oldHash -and $oldHash -ne (Get-SubscriptionCacheKey -VpnDir $VpnDir -Url $url)) { $needRefresh = $true }
             } else {
                 $needRefresh = $true
             }
@@ -449,6 +901,8 @@ function Parse-VlessLink {
     elseif ($headerType -ne 'none' -and $headerType -ne '') { $reason = 'headerType=' + $headerType + ' не поддерживается' }
     elseif (-not $pbk) { $reason = 'нет public key (pbk)' }
     elseif (-not $sni) { $reason = 'нет SNI (sni)' }
+    elseif ($encryption.ToLowerInvariant() -ne 'none') { $reason = 'encryption=' + $encryption + ' не поддерживается (нужен none)' }
+    elseif ($flow -and $flow -ne 'xtls-rprx-vision' -and $flow -ne 'xtls-rprx-vision-udp443') { $reason = 'flow=' + $flow + ' не поддерживается' }
 
     if (-not $reason) {
         $pbk = $pbk.Trim().TrimEnd([char]'=').Replace('+', '-').Replace('/', '_')

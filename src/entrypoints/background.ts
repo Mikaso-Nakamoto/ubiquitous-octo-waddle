@@ -117,7 +117,7 @@ async function handleHealthCheck(
   return provider.healthCheck();
 }
 
-const SELECTION_MENU_ID = 'babel-fish-translate-selection';
+const SELECTION_MENU_ID = 'babel-boson-translate-selection';
 
 export default defineBackground({
   persistent: false,
@@ -161,7 +161,7 @@ export default defineBackground({
       browser.contextMenus.removeAll().then(() => {
         browser.contextMenus.create({
           id: SELECTION_MENU_ID,
-          title: 'Перевести выделение (Babel Fish)',
+          title: 'Перевести выделение (Babel Boson)',
           contexts: ['selection'],
         });
       });

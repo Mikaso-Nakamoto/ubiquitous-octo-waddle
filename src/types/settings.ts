@@ -48,4 +48,4 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   },
 };
 
-export const SETTINGS_STORAGE_KEY = 'babel_fish_page_settings_v1';
+export const SETTINGS_STORAGE_KEY = 'babel_boson_settings_v1';

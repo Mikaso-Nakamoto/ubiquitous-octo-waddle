@@ -49,7 +49,7 @@ function collectTextNodes(): Text[] {
       const parent = textNode.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-      if (parent.closest('script, style, noscript, textarea, code, pre, svg, [contenteditable="true"], [translate="no"], .notranslate, #babel-fish-selection-card, [data-bf-translation]')) {
+      if (parent.closest('script, style, noscript, textarea, code, pre, svg, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation]')) {
         return NodeFilter.FILTER_REJECT;
       }
       if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
@@ -77,7 +77,7 @@ function applyTranslation(
   }
   // bilingual: оригинал не трогаем, перевод — отдельным узлом сразу после текста
   const span = document.createElement('span');
-  span.dataset.bfTranslation = 'true';
+  span.dataset.bbTranslation = 'true';
   span.textContent = translated;
   span.style.cssText =
     'display:block;margin-top:2px;padding:2px 6px;border-left:2px solid #f5b942;background:rgba(245,185,66,.10);color:inherit;opacity:.92;font-size:.92em;line-height:1.35;border-radius:0 4px 4px 0;';
@@ -190,7 +190,7 @@ async function translatePage(): Promise<void> {
 }
 
 function showSelectionCard(original: string, translation: string): void {
-  document.getElementById('babel-fish-selection-card')?.remove();
+  document.getElementById('babel-boson-selection-card')?.remove();
   const selection = window.getSelection();
   let top = window.scrollY + 80;
   let left = window.scrollX + 24;
@@ -203,7 +203,7 @@ function showSelectionCard(original: string, translation: string): void {
   }
 
   const card = document.createElement('div');
-  card.id = 'babel-fish-selection-card';
+  card.id = 'babel-boson-selection-card';
   card.style.cssText = [
     'position:absolute',
     `top:${Math.max(8, top)}px`,

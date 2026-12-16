@@ -1,8 +1,8 @@
 {
-  "name": "babel-fish-web",
+  "name": "babel-boson",
   "version": "0.1.0",
   "private": true,
-  "description": "Babel Fish — перевод веб-страниц EN->RU (Google бесплатно / LM Studio локально / OpenAI / Gemini) для Zen Browser (Firefox MV3)",
+  "description": "Babel Boson — перевод веб-страниц EN->RU (Google бесплатно / LM Studio локально / OpenAI / Gemini) для Zen Browser (Firefox MV3)",
   "type": "module",
   "scripts": {
     "dev": "wxt -b firefox --mv3",

@@ -8,8 +8,8 @@ export default defineConfig({
     const isFirefox = browser === 'firefox';
 
     return {
-      name: 'Babel Fish — перевод страниц',
-      short_name: 'Babel Fish Web',
+      name: 'Babel Boson',
+      short_name: 'Babel Boson',
       description:
         'Перевод веб-страниц с английского на русский: бесплатный Google Translate, локальный LM Studio, OpenAI-совместимые API и Gemini. Firefox MV3 (Zen, LibreWolf, Firefox).',
       version: '0.1.0',
@@ -34,7 +34,7 @@ export default defineConfig({
         ? {
             browser_specific_settings: {
               gecko: {
-                id: 'page-ru-translate@local.dev',
+                id: 'babel-boson@local.dev',
                 strict_min_version: '128.0',
                 data_collection_permissions: {
                   required: ['none'],

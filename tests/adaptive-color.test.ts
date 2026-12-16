@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   blendColors,
   buildAdaptivePalette,
+  contrastRatio,
+  extractFirstCssColor,
   isDarkColor,
   parseCssColor,
   relativeLuminance,
@@ -37,6 +39,26 @@ describe('buildAdaptivePalette', () => {
   });
   it('без данных — тёмный фолбэк', () => {
     expect(buildAdaptivePalette(null, null).isDark).toBe(true);
+  });
+  it('белое на белом не превращается в сплошной белый прямоугольник', () => {
+    const p = buildAdaptivePalette({ r: 255, g: 255, b: 255, a: 1 }, { r: 255, g: 255, b: 255, a: 1 });
+    const bg = parseCssColor(p.background)!;
+    const fg = parseCssColor(p.color)!;
+    expect(p.isDark).toBe(true); // фон синтезирован от белого текста — тёмная вуаль
+    expect(contrastRatio(bg, fg)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('чёрное на чёрном (кнопка Sign in) — аналогично в обратную сторону', () => {
+    const p = buildAdaptivePalette({ r: 0, g: 0, b: 0, a: 1 }, { r: 0, g: 0, b: 0, a: 1 });
+    const bg = parseCssColor(p.background)!;
+    const fg = parseCssColor(p.color)!;
+    expect(p.isDark).toBe(false);
+    expect(contrastRatio(bg, fg)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('extractFirstCssColor вытаскивает цвет из градиента', () => {
+    expect(extractFirstCssColor('linear-gradient(rgb(24, 24, 28), rgb(10, 10, 12))')).toEqual({
+      r: 24, g: 24, b: 28, a: 1,
+    });
+    expect(extractFirstCssColor('none')).toBeNull();
   });
   it('blendColors не выходит за 0..255 и долю 0..1', () => {
     expect(blendColors({ r: 0, g: 0, b: 0, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }, 5)).toEqual({

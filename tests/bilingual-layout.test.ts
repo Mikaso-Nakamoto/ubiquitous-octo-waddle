@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { bilingualPlacement } from '../src/lib/bilingual-layout';
+import { translationRenderKind } from '../src/lib/bilingual-layout';
 
-describe('bilingualPlacement', () => {
-  it('длинный абзац — блоком под оригиналом', () => {
-    expect(bilingualPlacement({ parentTag: 'P', inInlineContext: false, textLength: 200 })).toBe('block');
-    expect(bilingualPlacement({ parentTag: 'H2', inInlineContext: false, textLength: 80 })).toBe('block');
+describe('translationRenderKind', () => {
+  it('контент: короткое — инлайн, длинное — блоком', () => {
+    expect(translationRenderKind({ parentTag: 'SPAN', contentTag: 'LI', inInteractiveContext: false, textLength: 20 })).toBe('bilingual-inline');
+    expect(translationRenderKind({ parentTag: 'P', contentTag: 'P', inInteractiveContext: false, textLength: 200 })).toBe('bilingual-block');
+    expect(translationRenderKind({ parentTag: 'H2', contentTag: 'H2', inInteractiveContext: false, textLength: 90 })).toBe('bilingual-block');
   });
-  it('подписи форм, кнопки, ссылки и пункты меню — только инлайн', () => {
-    expect(bilingualPlacement({ parentTag: 'LABEL', inInlineContext: true, textLength: 20 })).toBe('inline');
-    expect(bilingualPlacement({ parentTag: 'SPAN', inInlineContext: true, textLength: 120 })).toBe('inline');
-    expect(bilingualPlacement({ parentTag: 'A', inInlineContext: true, textLength: 30 })).toBe('inline');
+  it('кнопки, ссылки, подписи и меню в bilingual заменяются — плашке там негде жить', () => {
+    expect(translationRenderKind({ parentTag: 'BUTTON', contentTag: null, inInteractiveContext: true, textLength: 10 })).toBe('replace');
+    expect(translationRenderKind({ parentTag: 'A', contentTag: 'LI', inInteractiveContext: true, textLength: 30 })).toBe('replace');
+    expect(translationRenderKind({ parentTag: 'LABEL', contentTag: null, inInteractiveContext: true, textLength: 25 })).toBe('replace');
   });
-  it('короткий пункт списка не превращается в плашку во всю ширину', () => {
-    expect(bilingualPlacement({ parentTag: 'LI', inInlineContext: false, textLength: 12 })).toBe('inline');
-  });
-  it('обычный div — инлайн, страница не разъезжается', () => {
-    expect(bilingualPlacement({ parentTag: 'DIV', inInlineContext: false, textLength: 300 })).toBe('inline');
+  it('короткие служебные строки в div/span заменяются, длинная проза остаётся двуязычной', () => {
+    expect(translationRenderKind({ parentTag: 'DIV', contentTag: null, inInteractiveContext: false, textLength: 40 })).toBe('replace');
+    expect(translationRenderKind({ parentTag: 'SPAN', contentTag: null, inInteractiveContext: false, textLength: 30 })).toBe('replace');
+    expect(translationRenderKind({ parentTag: 'DIV', contentTag: null, inInteractiveContext: false, textLength: 300 })).toBe('bilingual-inline');
   });
 });

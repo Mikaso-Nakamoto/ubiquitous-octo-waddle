@@ -47,6 +47,39 @@ export function toCssRgb(color: RgbColor): string {
   return `rgb(${color.r}, ${color.g}, ${color.b})`;
 }
 
+/** Контраст WCAG между двумя цветами: 1 — одинаковые, 21 — чёрный на белом */
+export function contrastRatio(a: RgbColor, b: RgbColor): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const BLACK: RgbColor = { r: 0, g: 0, b: 0, a: 1 };
+const WHITE: RgbColor = { r: 255, g: 255, b: 255, a: 1 };
+
+/** Первый цвет из строки вида linear-gradient(...) / url() — для фонов-градиентов без backgroundColor */
+export function extractFirstCssColor(value: string | null | undefined): RgbColor | null {
+  if (!value) return null;
+  const rgbMatch = /rgba?\([^)]*\)/i.exec(value);
+  if (rgbMatch) {
+    const parsed = parseCssColor(rgbMatch[0]);
+    if (parsed && parsed.a > 0) return { ...parsed, a: 1 };
+  }
+  const hexMatch = /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(value);
+  if (hexMatch) {
+    let hex = hexMatch[0].slice(1);
+    if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+      a: 1,
+    };
+  }
+  return null;
+}
+
 export interface AdaptivePalette {
   background: string;
   color: string;
@@ -69,12 +102,29 @@ export function buildAdaptivePalette(
   pageBg: RgbColor | null,
   pageFg: RgbColor | null,
 ): AdaptivePalette {
-  const bg = pageBg ?? FALLBACK_DARK_BG;
+  let bg = pageBg ?? FALLBACK_DARK_BG;
   const fg = pageFg ?? (isDarkColor(bg) ? FALLBACK_DARK_FG : FALLBACK_LIGHT_FG);
+
+  // Собранный «фон» может оказаться ложным: реальный фон места нарисован градиентом,
+  // псевдоэлементом или слоем вне предков — тогда пара получается «белое на белом»
+  // (или «чёрное на чёрном») и плашка превращается в сплошной прямоугольник.
+  // Тексту на странице доверяем больше: если пара неконтрастна — синтезируем фон от текста.
+  if (contrastRatio(bg, fg) < 3) {
+    bg = blendColors(fg, relativeLuminance(fg) > 0.35 ? BLACK : WHITE, 0.88);
+  }
+
   const dark = isDarkColor(bg);
+  const bgColor = blendColors(bg, fg, dark ? 0.09 : 0.07);
+  let textColor = blendColors(fg, bg, dark ? 0.14 : 0.08);
+
+  // Последний рубеж: текст плашки обязан читаться на самой плашке
+  if (contrastRatio(bgColor, textColor) < 4.5) {
+    textColor = contrastRatio(bgColor, WHITE) >= contrastRatio(bgColor, BLACK) ? WHITE : BLACK;
+  }
+
   return {
-    background: toCssRgb(blendColors(bg, fg, dark ? 0.09 : 0.07)),
-    color: toCssRgb(blendColors(fg, bg, dark ? 0.14 : 0.08)),
+    background: toCssRgb(bgColor),
+    color: toCssRgb(textColor),
     border: toCssRgb(blendColors(bg, fg, dark ? 0.22 : 0.18)),
     isDark: dark,
   };

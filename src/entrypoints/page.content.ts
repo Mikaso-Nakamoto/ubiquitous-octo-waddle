@@ -1,10 +1,11 @@
 import {
   buildAdaptivePalette,
+  extractFirstCssColor,
   parseCssColor,
   type AdaptivePalette,
   type RgbColor,
 } from '../lib/adaptive-color';
-import { bilingualPlacement } from '../lib/bilingual-layout';
+import { translationRenderKind } from '../lib/bilingual-layout';
 import { planBatches } from '../lib/chunk-planner';
 import { loadSettings } from '../lib/storage';
 import { shouldTranslateText, splitPreservingWhitespace } from '../lib/text-utils';
@@ -16,12 +17,14 @@ const SKIP_TAGS = new Set([
   'CODE', 'PRE', 'SVG', 'CANVAS', 'IFRAME', 'OBJECT', 'EMBED', 'HEAD', 'TITLE',
 ]);
 
-const INLINE_CONTEXT_SELECTOR =
+const INTERACTIVE_CONTEXT_SELECTOR =
   'a, button, label, summary, [role="button"], [role="menuitem"], [role="tab"], [role="option"]';
 
-interface TranslatedEntry {
-  node: Text;
-  /** Полный исходный node.data — чтобы откат и смена режима были 1-в-1 */
+const CONTENT_CONTEXT_SELECTOR =
+  'p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, figcaption, dd, dt';
+
+interface BaseEntry {
+  /** Полный исходный текст — чтобы откат и смена режима были 1-в-1 */
   original: string;
   prefix: string;
   core: string;
@@ -29,6 +32,20 @@ interface TranslatedEntry {
   translation: string | null;
   span: HTMLSpanElement | null;
 }
+
+interface TextEntry extends BaseEntry {
+  kind: 'text';
+  node: Text;
+}
+
+/** placeholder у полей ввода и value у кнопок-инпутов: «watermark» страницы */
+interface AttributeEntry extends BaseEntry {
+  kind: 'attr';
+  element: Element;
+  attr: 'placeholder' | 'value';
+}
+
+type TranslatedEntry = TextEntry | AttributeEntry;
 
 let status: PageStatus = {
   state: 'idle',
@@ -57,11 +74,17 @@ const paletteCache = new Map<Element, AdaptivePalette>();
 function effectiveBackground(el: Element): RgbColor | null {
   let current: Element | null = el;
   while (current) {
-    const parsed = parseCssColor(window.getComputedStyle(current).backgroundColor);
+    const style = window.getComputedStyle(current);
+    const parsed = parseCssColor(style.backgroundColor);
     if (parsed && parsed.a >= 0.95) return parsed;
     if (parsed && parsed.a > 0) {
       // Полупрозрачный фон поверх неизвестного — берём его как есть, дальше не гадаем
       return parsed;
+    }
+    // Реальный фон часто нарисован градиентом при прозрачном backgroundColor
+    if (style.backgroundImage && style.backgroundImage !== 'none') {
+      const fromGradient = extractFirstCssColor(style.backgroundImage);
+      if (fromGradient) return fromGradient;
     }
     current = current.parentElement;
   }
@@ -113,34 +136,91 @@ function collectTextNodes(): Text[] {
   return result;
 }
 
+/**
+ * Атрибуты, которые пользователь видит как текст в полях ввода:
+ * placeholder («watermark») у input/textarea и value у кнопок-инпутов.
+ * В bilingual-режиме у них всё равно виден только один вариант — просто заменяем.
+ */
+function collectAttributeEntries(): AttributeEntry[] {
+  if (!document.body) return [];
+  const result: AttributeEntry[] = [];
+  const push = (element: Element, attr: AttributeEntry['attr']) => {
+    const raw = element.getAttribute(attr);
+    if (!raw || !shouldTranslateText(raw)) return;
+    const style = window.getComputedStyle(element);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    const { prefix, core, suffix } = splitPreservingWhitespace(raw);
+    result.push({
+      kind: 'attr',
+      element,
+      attr,
+      original: raw,
+      prefix,
+      core,
+      suffix,
+      translation: null,
+      span: null,
+    });
+  };
+
+  for (const el of document.querySelectorAll('input[placeholder], textarea[placeholder]')) {
+    if (el.closest('[translate="no"], .notranslate')) continue;
+    if (el instanceof HTMLInputElement && el.type === 'hidden') continue;
+    push(el, 'placeholder');
+  }
+  for (const el of document.querySelectorAll('input[type="submit"][value], input[type="button"][value], input[type="reset"][value]')) {
+    if (el.closest('[translate="no"], .notranslate')) continue;
+    push(el, 'value');
+  }
+  return result;
+}
+
 /* ---------- Отрисовка: replace / bilingual, живая смена режима ---------- */
 
 function renderEntry(entry: TranslatedEntry): void {
-  if (!entry.node.isConnected || entry.translation === null) return;
+  if (entry.translation === null) return;
   entry.span?.remove();
   entry.span = null;
+
+  // Атрибуты полей (placeholder/value) в любом режиме просто заменяются
+  if (entry.kind === 'attr') {
+    if (entry.element.isConnected) {
+      entry.element.setAttribute(entry.attr, entry.prefix + entry.translation + entry.suffix);
+    }
+    return;
+  }
+
+  if (!entry.node.isConnected) return;
 
   if (activeMode === 'replace') {
     entry.node.data = entry.prefix + entry.translation + entry.suffix;
     return;
   }
 
-  // bilingual: оригинал возвращаем как был, перевод — плашкой в цветах самой страницы
-  entry.node.data = entry.original;
+  // bilingual: плашка — только у контента. Кнопки, ссылки, подписи, меню и
+  // короткие служебные строки заменяем: плашке там негде жить, она наслаивается
+  // на соседние элементы и вываливается за рамки полей и кнопок.
   const parent = entry.node.parentElement;
   if (!parent) return;
-  const palette = paletteFor(parent);
-  const placement = bilingualPlacement({
+  const contentAncestor = parent.closest(CONTENT_CONTEXT_SELECTOR);
+  const kind = translationRenderKind({
     parentTag: parent.tagName,
-    inInlineContext: Boolean(parent.closest(INLINE_CONTEXT_SELECTOR)),
+    contentTag: contentAncestor?.tagName ?? null,
+    inInteractiveContext: Boolean(parent.closest(INTERACTIVE_CONTEXT_SELECTOR)),
     textLength: entry.core.length,
   });
+  if (kind === 'replace') {
+    entry.node.data = entry.prefix + entry.translation + entry.suffix;
+    return;
+  }
 
+  entry.node.data = entry.original;
+  const palette = paletteFor(parent);
   const span = document.createElement('span');
   span.dataset.bbTranslation = 'true';
   span.textContent = entry.translation;
   span.style.cssText =
-    placement === 'block'
+    kind === 'bilingual-block'
       ? [
           'display:block',
           'width:fit-content',
@@ -186,7 +266,11 @@ function restorePage(): void {
   for (const entry of entries) {
     entry.span?.remove();
     entry.span = null;
-    if (entry.node.isConnected) entry.node.data = entry.original;
+    if (entry.kind === 'attr') {
+      if (entry.element.isConnected) entry.element.setAttribute(entry.attr, entry.original);
+    } else if (entry.node.isConnected) {
+      entry.node.data = entry.original;
+    }
   }
   entries = [];
   paletteCache.clear();
@@ -243,15 +327,17 @@ async function translatePage(modeOverride?: DisplayMode): Promise<void> {
   paletteCache.clear();
 
   const nodes = collectTextNodes();
-  if (nodes.length === 0) {
+  const attributeEntries = collectAttributeEntries();
+  if (nodes.length === 0 && attributeEntries.length === 0) {
     status = { ...status, state: 'error', message: 'Не нашёл английского текста на этой странице' };
     return;
   }
 
-  entries = nodes.map((node) => {
+  const textEntries: TextEntry[] = nodes.map((node) => {
     const { prefix, core, suffix } = splitPreservingWhitespace(node.data);
-    return { node, original: node.data, prefix, core, suffix, translation: null, span: null };
+    return { kind: 'text', node, original: node.data, prefix, core, suffix, translation: null, span: null };
   });
+  entries = [...textEntries, ...attributeEntries];
   const items = entries.map((entry, id) => ({ id, text: entry.core }));
 
   status = { ...status, state: 'translating', total: items.length, message: `Перевожу: 0 / ${items.length}` };

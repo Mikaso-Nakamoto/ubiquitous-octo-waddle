@@ -3,8 +3,10 @@ import {
   buildMarkedBatch,
   containsBlockMarkers,
   extractGtxText,
+  looksUntranslated,
   parseMarkedBatch,
   rebuildMarkedTranslation,
+  splitSentences,
 } from '../src/lib/providers/google-translate';
 
 const items = [
@@ -39,6 +41,33 @@ describe('gtx marked batch', () => {
     expect(rebuilt).toBe(
       'Подробности смотрите в нашей ⟦0⟧политике конфиденциальности⟦/0⟧ и ⟦1⟧условиях⟦/1⟧.',
     );
+  });
+  it('looksUntranslated ловит английский ответ и частично переведённый текст', () => {
+    const source =
+      'Andela partners with third parties for lawful business purposes, including to analyze data. This includes helping train models. If you opt out, you can still solve challenges.';
+    expect(looksUntranslated(source, source)).toBe(true);
+    expect(
+      looksUntranslated(
+        source,
+        'Andela partners with third parties for lawful business purposes, including to analyze data. Это включает помощь в обучении моделей. Если вы откажетесь, вы всё равно сможете решать задачи.',
+      ),
+    ).toBe(true);
+    expect(
+      looksUntranslated(
+        source,
+        'Andela сотрудничает с третьими лицами в законных деловых целях, включая анализ данных. Это включает помощь в обучении моделей. Если вы откажетесь, вы всё равно сможете решать задачи.',
+      ),
+    ).toBe(false);
+    expect(looksUntranslated('Open settings', 'Открыть настройки')).toBe(false);
+  });
+  it('splitSentences режет длинный текст на предложения', () => {
+    expect(splitSentences('One sentence here. Another one follows! And a third? Yes.')).toEqual([
+      'One sentence here.',
+      'Another one follows!',
+      'And a third?',
+      'Yes.',
+    ]);
+    expect(splitSentences('No terminator at all')).toEqual(['No terminator at all']);
   });
   it('extractGtxText склеивает сегменты ответа gtx', () => {
     expect(extractGtxText([[['Привет', 'Hello'], [' мир', ' world']]])).toBe('Привет мир');

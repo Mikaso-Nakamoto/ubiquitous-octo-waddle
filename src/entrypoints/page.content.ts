@@ -41,6 +41,9 @@ interface BaseEntry {
 interface TextEntry extends BaseEntry {
   kind: 'text';
   node: Text;
+  /** Узел из провалившегося блока: в любом режиме заменяем текст на месте,
+   *  иначе фолбэк рвёт абзац плашками между предложениями */
+  forceReplace?: boolean;
 }
 
 /** placeholder у полей ввода и value у кнопок-инпутов: «watermark» страницы */
@@ -236,7 +239,9 @@ function collectBlockEntries(): BlockEntry[] {
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     if (el.getClientRects().length === 0) continue;
 
-    if (el.querySelector('button, input, select, textarea, img, svg, video, canvas')) continue;
+    // Контролы внутри — нельзя. А img/svg сериализатор честно сохранит атомными
+    // сегментами, из-за одной иконки в ссылке весь абзац терять нельзя.
+    if (el.querySelector('button, input, select, textarea, video, canvas')) continue;
     const serialized = serializeBlock(el);
     if (!serialized) continue;
     // Одна иконка или <br> — не повод группировать: тексту хватит поузлового перевода
@@ -261,7 +266,7 @@ function collectBlockEntries(): BlockEntry[] {
   return result;
 }
 
-const RUN_CONTAINER_SELECTOR = 'div, section, article, main, li, td, th, blockquote, figure, figcaption, dd, dt';
+const RUN_CONTAINER_SELECTOR = 'div, section, article, main, li, td, th, blockquote, figure, figcaption, dd, dt, p';
 const RUN_BLOCK_TAGS = new Set([
   'P', 'DIV', 'UL', 'OL', 'LI', 'DL', 'TABLE', 'THEAD', 'TBODY', 'TR', 'SECTION',
   'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'FORM', 'FIELDSET', 'FIGURE',
@@ -428,7 +433,7 @@ function renderEntry(entry: TranslatedEntry): boolean {
 
   if (!entry.node.isConnected) return true;
 
-  if (activeMode === 'replace') {
+  if (activeMode === 'replace' || entry.forceReplace) {
     entry.node.data = entry.prefix + entry.translation + entry.suffix;
     return true;
   }
@@ -608,7 +613,17 @@ function collectFallbackTextEntries(group: BlockEntry): TextEntry[] {
   while ((current = walker.nextNode()) !== null) {
     const node = current as Text;
     const { prefix, core, suffix } = splitPreservingWhitespace(node.data);
-    result.push({ kind: 'text', node, original: node.data, prefix, core, suffix, translation: null, span: null });
+    result.push({
+      kind: 'text',
+      node,
+      original: node.data,
+      prefix,
+      core,
+      suffix,
+      translation: null,
+      span: null,
+      forceReplace: true,
+    });
   }
   return result;
 }

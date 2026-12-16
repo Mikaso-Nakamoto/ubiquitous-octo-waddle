@@ -144,6 +144,39 @@ export function rebuildMarkedTranslation(original: string, chunkTranslations: st
     .join('');
 }
 
+/* ---------- Проверка «а перевелось ли вообще» ---------- */
+
+const CYRILLIC_RE = /[\u0400-\u04FF]/g;
+const LATIN_RE = /[A-Za-z]/g;
+
+function countMatches(text: string, re: RegExp): number {
+  return text.match(re)?.length ?? 0;
+}
+
+/** Режем длинный текст на предложения: так Google не сможет вернуть кусок «как есть» */
+export function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?…])\s+(?=[A-ZА-Я0-9"“«(])/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/**
+ * Бесплатный gtx периодически возвращает длинный фрагмент частично или полностью
+ * по-английски (первое предложение «как есть», дальше перевод). Признаки беды:
+ * нет ни одной кириллической буквы при английском исходнике, перевод равен
+ * исходнику или целое предложение исходника уцелело в переводе дословно.
+ */
+export function looksUntranslated(source: string, translation: string): boolean {
+  const src = source.trim();
+  const dst = translation.trim();
+  if (!src || !dst) return false;
+  if (dst === src) return true;
+  if (countMatches(src, LATIN_RE) < 8) return false;
+  if (countMatches(dst, CYRILLIC_RE) === 0) return true;
+  return splitSentences(src).some((sentence) => sentence.length >= 45 && dst.includes(sentence));
+}
+
 export class GoogleTranslateProvider implements TranslationProvider {
   readonly id = 'google';
 
@@ -166,7 +199,46 @@ export class GoogleTranslateProvider implements TranslationProvider {
     return rebuildMarkedTranslation(item.text, translations);
   }
 
+  /**
+   * Перевод одного фрагмента с контролем качества: если Google вернул текст
+   * частично по-английски — повторяем по предложениям, там «как есть» не пройдёт.
+   */
+  private async translateVerified(text: string, signal: AbortSignal): Promise<string> {
+    const single = (await fetchGoogleRaw(text, signal, 'auto', 'ru')).trim();
+    if (!looksUntranslated(text, single)) return single || text;
+    const sentences = splitSentences(text);
+    if (sentences.length <= 1) return single || text;
+    const parts: string[] = [];
+    for (const sentence of sentences) {
+      const translated = (await fetchGoogleRaw(sentence, signal, 'auto', 'ru')).trim();
+      parts.push(translated || sentence);
+    }
+    return parts.join(' ');
+  }
+
   async translateBatch(
+    input: TranslationBatchInput,
+    signal: AbortSignal,
+  ): Promise<TranslationBatchOutput> {
+    const out = await this.translateBatchRaw(input, signal);
+    // Контроль качества: gtx иногда отдаёт длинные фрагменты частично
+    // по-английски — такие молча не принимаем, переводим повторно.
+    // Блочные фрагменты с маркерами пропускаем: их куски проверяются внутри.
+    const translations: Record<number, string> = { ...out.translations };
+    for (const item of input.items) {
+      if (containsBlockMarkers(item.text)) continue;
+      const value = translations[item.id];
+      if (typeof value !== 'string' || !looksUntranslated(item.text, value)) continue;
+      try {
+        translations[item.id] = await this.translateVerified(item.text, signal);
+      } catch {
+        /* повтор не удался — оставляем то, что есть */
+      }
+    }
+    return { ...out, translations };
+  }
+
+  private async translateBatchRaw(
     input: TranslationBatchInput,
     signal: AbortSignal,
   ): Promise<TranslationBatchOutput> {
@@ -185,7 +257,7 @@ export class GoogleTranslateProvider implements TranslationProvider {
         }
       }
       if (plainItems.length > 0) {
-        const out = await this.translateBatch({ ...input, items: plainItems }, signal);
+        const out = await this.translateBatchRaw({ ...input, items: plainItems }, signal);
         Object.assign(translations, out.translations);
       }
       return { translations };
@@ -208,8 +280,8 @@ export class GoogleTranslateProvider implements TranslationProvider {
 
     if (input.items.length > 1) {
       const mid = Math.ceil(input.items.length / 2);
-      const left = await this.translateBatch({ ...input, items: input.items.slice(0, mid) }, signal);
-      const right = await this.translateBatch({ ...input, items: input.items.slice(mid) }, signal);
+      const left = await this.translateBatchRaw({ ...input, items: input.items.slice(0, mid) }, signal);
+      const right = await this.translateBatchRaw({ ...input, items: input.items.slice(mid) }, signal);
       return { translations: { ...left.translations, ...right.translations } };
     }
 

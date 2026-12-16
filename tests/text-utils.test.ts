@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { hashText, isProtectedTerm, shouldTranslateText, splitPreservingWhitespace } from '../src/lib/text-utils';
+import {
+  hashText,
+  isProtectedTerm,
+  looksLikeEnglishText,
+  shouldTranslateText,
+  splitPreservingWhitespace,
+} from '../src/lib/text-utils';
 
 describe('shouldTranslateText', () => {
   it('принимает обычный английский текст', () => {
@@ -34,6 +40,17 @@ describe('splitPreservingWhitespace', () => {
       core: 'Hello world',
       suffix: ' \n',
     });
+  });
+});
+
+describe('looksLikeEnglishText', () => {
+  it('определяет английскую и русскую страницы, на коротких выборках молчит', () => {
+    const english = 'Welcome to the course. '.repeat(10) + 'Learn how artificial intelligence works with practical examples and exercises for everyone.';
+    const russian = 'Добро пожаловать на курс. '.repeat(10) + 'Изучите, как работает искусственный интеллект, на практических примерах и упражнениях для всех.';
+    expect(looksLikeEnglishText(english)).toBe(true);
+    expect(looksLikeEnglishText(russian)).toBe(false);
+    expect(looksLikeEnglishText('Short title')).toBeNull();
+    expect(looksLikeEnglishText('')).toBeNull();
   });
 });
 

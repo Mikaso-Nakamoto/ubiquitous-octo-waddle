@@ -72,9 +72,16 @@ async function initPopup(): Promise<void> {
   const progressBar = $<HTMLDivElement>('progress-bar');
   const modeReplace = $<HTMLButtonElement>('mode-replace');
   const modeBilingual = $<HTMLButtonElement>('mode-bilingual');
+  const autoTranslate = $<HTMLInputElement>('auto-translate');
 
   let settings = await loadSettings();
   providerLabel.textContent = formatProviderLabel(settings);
+  autoTranslate.checked = settings.autoTranslate;
+  autoTranslate.addEventListener('change', () => {
+    void saveSettings({ autoTranslate: autoTranslate.checked }).then((next) => {
+      settings = next;
+    });
+  });
 
   const paintMode = () => {
     modeReplace.classList.toggle('active', settings.displayMode === 'replace');

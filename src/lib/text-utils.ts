@@ -51,6 +51,18 @@ export function shouldTranslateText(raw: string): boolean {
   return true;
 }
 
+/**
+ * Похоже ли, что текст страницы — английский (для автоперевода при открытии).
+ * true — почти наверняка английский, false — почти наверняка нет, null — непонятно.
+ */
+export function looksLikeEnglishText(sample: string): boolean | null {
+  const latin = countMatches(sample, LATIN_RE);
+  const cyrillic = countMatches(sample, CYRILLIC_RE);
+  if (latin >= 120 && latin > cyrillic * 4) return true;
+  if (cyrillic >= 60 && cyrillic >= latin) return false;
+  return null;
+}
+
 /** Разделить ведущие/замыкающие пробелы и «ядро», чтобы при замене не ломать вёрстку. */
 export function splitPreservingWhitespace(text: string): {
   prefix: string;

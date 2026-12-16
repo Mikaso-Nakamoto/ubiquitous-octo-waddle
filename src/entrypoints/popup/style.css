@@ -21,6 +21,8 @@ body {
   padding: 7px 6px; cursor: pointer; font: inherit;
 }
 .mode-btn.active { border-color: #f5b942; color: #ffd97a; background: rgba(245,185,66,.10); }
+.auto-row { display: flex; gap: 7px; align-items: center; color: #c9c9cf; margin: 2px 0 10px; cursor: pointer; }
+.auto-row input { accent-color: #f5b942; }
 .primary {
   width: 100%; background: #f5b942; color: #171203; border: none; border-radius: 9px;
   padding: 10px; font: inherit; font-weight: 650; cursor: pointer; margin-bottom: 6px;

@@ -12,6 +12,7 @@ async function initOptions(): Promise<void> {
   const provider = $<HTMLSelectElement>('provider');
   const displayMode = $<HTMLSelectElement>('display-mode');
   const enabled = $<HTMLInputElement>('enabled');
+  const autoTranslate = $<HTMLInputElement>('auto-translate');
   const panels: Record<ProviderId, HTMLElement> = {
     google: $('panel-google'),
     lmstudio: $('panel-lmstudio'),
@@ -37,6 +38,7 @@ async function initOptions(): Promise<void> {
     provider.value = settings.provider;
     displayMode.value = settings.displayMode;
     enabled.checked = settings.enabled;
+    autoTranslate.checked = settings.autoTranslate;
     (Object.keys(panels) as ProviderId[]).forEach((id) =>
       panels[id].classList.toggle('hidden', id !== settings.provider),
     );
@@ -54,6 +56,7 @@ async function initOptions(): Promise<void> {
     provider: provider.value as ProviderId,
     displayMode: displayMode.value as DisplayMode,
     enabled: enabled.checked,
+    autoTranslate: autoTranslate.checked,
     lmstudio: { baseUrl: lmsUrl.value, model: lmsModel.value },
     openai: { baseUrl: oaiUrl.value, apiKey: oaiKey.value, model: oaiModel.value },
     gemini: { apiKey: gemKey.value, model: gemModel.value },
@@ -66,6 +69,7 @@ async function initOptions(): Promise<void> {
 
   [provider, displayMode].forEach((el) => el.addEventListener('change', () => void persist()));
   enabled.addEventListener('change', () => void persist());
+  autoTranslate.addEventListener('change', () => void persist());
   [lmsUrl, lmsModel, oaiUrl, oaiKey, oaiModel, gemKey, gemModel].forEach((el) =>
     el.addEventListener('change', () => void persist()),
   );

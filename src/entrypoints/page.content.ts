@@ -8,8 +8,8 @@ import {
 import { blockBilingualPlacement, stackedPlacement, translationRenderKind } from '../lib/bilingual-layout';
 import { buildTranslatedFragment, serializeBlock } from '../lib/block-text';
 import { planBatches } from '../lib/chunk-planner';
-import { loadSettings } from '../lib/storage';
-import { shouldTranslateText, splitPreservingWhitespace } from '../lib/text-utils';
+import { loadSettings, subscribeSettings } from '../lib/storage';
+import { looksLikeEnglishText, shouldTranslateText, splitPreservingWhitespace } from '../lib/text-utils';
 import type { ContentRequest, PageStatus, TranslateBatchResponse } from '../types/messages';
 import type { DisplayMode } from '../types/settings';
 
@@ -86,6 +86,41 @@ function currentStatus(): PageStatus {
 let entries: TranslatedEntry[] = [];
 let activeMode: DisplayMode = 'replace';
 let runToken = 0;
+
+/* ---------- Динамика: меню, попапы, подгружаемый текст ---------- */
+
+/** Уже обработанные узлы/блоки — чтобы наблюдатель не переводил их повторно */
+let knownTextNodes = new WeakSet<Text>();
+let knownBlockElements = new WeakSet<Element>();
+let observer: MutationObserver | null = null;
+let dynamicTimer: number | undefined;
+let dynamicScanInFlight = false;
+let autoTranslateOn = false;
+/** Пользователь вернул оригинал вручную — автоперевод на этой странице молчит */
+let autoSuppressed = false;
+
+function registerEntries(list: TranslatedEntry[]): void {
+  for (const entry of list) {
+    if (entry.kind === 'block') knownBlockElements.add(entry.element);
+    else if (entry.kind === 'text') knownTextNodes.add(entry.node);
+  }
+}
+
+function insideKnownBlock(el: Element): boolean {
+  let current: Element | null = el;
+  while (current) {
+    if (knownBlockElements.has(current)) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function pageLooksEnglish(): boolean {
+  const sample = document.body?.innerText?.slice(0, 4000) ?? '';
+  const verdict = looksLikeEnglishText(sample);
+  if (verdict !== null) return verdict;
+  return (document.documentElement.lang || '').toLowerCase().startsWith('en');
+}
 
 /* ---------- Адаптивные цвета под конкретное место страницы ---------- */
 
@@ -172,6 +207,7 @@ function collectTextNodes(): Text[] {
         return NodeFilter.FILTER_REJECT;
       }
       if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
+      if (knownTextNodes.has(textNode)) return NodeFilter.FILTER_REJECT;
       if (!shouldTranslateText(textNode.data)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
@@ -235,6 +271,7 @@ function collectBlockEntries(): BlockEntry[] {
     // Навигацию и шапку блоками не группируем — там ссылки переведём по отдельности
     if (el.closest('header, nav')) continue;
     if (el.closest(STACKED_CONTEXT_SELECTOR)) continue;
+    if (insideKnownBlock(el)) continue;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     if (el.getClientRects().length === 0) continue;
@@ -286,6 +323,7 @@ function collectInlineRunEntries(realBlockRoots: Set<Element>): BlockEntry[] {
 
   for (const container of document.querySelectorAll(RUN_CONTAINER_SELECTOR)) {
     if (realBlockRoots.has(container)) continue;
+    if (insideKnownBlock(container)) continue;
     if (container.closest('script, style, noscript, svg, header, nav, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation]')) continue;
     if (container.closest(STACKED_CONTEXT_SELECTOR)) continue;
     const containerStyle = window.getComputedStyle(container);
@@ -547,6 +585,10 @@ function doneMessage(): string {
 
 function restorePage(): void {
   runToken++; // отменяет все идущие батчи
+  stopObserver();
+  autoSuppressed = true; // ручной откат важнее автоперевода
+  knownTextNodes = new WeakSet();
+  knownBlockElements = new WeakSet();
   for (const entry of entries) {
     entry.span?.remove();
     entry.span = null;
@@ -580,6 +622,116 @@ function restorePage(): void {
     url: '',
     title: '',
   };
+}
+
+/* ---------- Наблюдатель за динамическим контентом ---------- */
+
+/** Наши собственные вставки (плашки, обёртки) наблюдатель должен игнорировать */
+function isOwnMutationNode(node: Node): boolean {
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  if (!el) return false;
+  return Boolean(el.closest('[data-bb-translation], [data-bb-group-wrap]'));
+}
+
+function startObserver(): void {
+  if (observer || !document.body) return;
+  observer = new MutationObserver(handleMutations);
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    // Меню и попапы чаще всего появляются сменой класса или inline-стиля
+    attributeFilter: ['class', 'style', 'hidden'],
+  });
+}
+
+function stopObserver(): void {
+  observer?.disconnect();
+  observer = null;
+  if (dynamicTimer !== undefined) {
+    window.clearTimeout(dynamicTimer);
+    dynamicTimer = undefined;
+  }
+}
+
+function handleMutations(records: MutationRecord[]): void {
+  let relevant = false;
+  for (const record of records) {
+    if (record.type === 'childList') {
+      for (const node of Array.from(record.addedNodes)) {
+        if (!isOwnMutationNode(node)) {
+          relevant = true;
+          break;
+        }
+      }
+    } else if (record.type === 'characterData') {
+      if (!knownTextNodes.has(record.target as Text) && !isOwnMutationNode(record.target)) {
+        relevant = true;
+      }
+    } else if (record.type === 'attributes') {
+      if (!isOwnMutationNode(record.target as Node)) relevant = true;
+    }
+    if (relevant) break;
+  }
+  if (!relevant) return;
+  // Поток мутаций при открытии меню огромный — даём странице улечься
+  window.clearTimeout(dynamicTimer);
+  dynamicTimer = window.setTimeout(() => {
+    dynamicTimer = undefined;
+    void onPageChanged();
+  }, 350);
+}
+
+async function onPageChanged(): Promise<void> {
+  if (entries.length > 0) {
+    await scanAndTranslateNewContent();
+    return;
+  }
+  // Страница ещё не переведена: автоперевод ждёт английский контент (в т.ч. SPA)
+  if (autoTranslateOn && !autoSuppressed && status.state === 'idle' && pageLooksEnglish()) {
+    void translatePage();
+  }
+}
+
+/** Найти и перевести всё, что появилось на уже переведённой странице */
+async function scanAndTranslateNewContent(): Promise<void> {
+  if (dynamicScanInFlight || entries.length === 0) return;
+  if (status.state !== 'done' && status.state !== 'translating') return;
+  const settings = await loadSettings();
+  if (!settings.enabled) return;
+
+  dynamicScanInFlight = true;
+  const myToken = runToken;
+  try {
+    const blockEntries = collectBlockEntries();
+    for (const b of blockEntries) b.element.setAttribute('data-bb-group-root', '');
+    const nodes = collectTextNodes();
+    for (const b of blockEntries) b.element.removeAttribute('data-bb-group-root');
+    if (blockEntries.length === 0 && nodes.length === 0) return;
+
+    const textEntries: TextEntry[] = nodes.map((node) => {
+      const { prefix, core, suffix } = splitPreservingWhitespace(node.data);
+      return { kind: 'text', node, original: node.data, prefix, core, suffix, translation: null, span: null };
+    });
+    const fresh: TranslatedEntry[] = [...blockEntries, ...textEntries];
+    // Регистрируем до сети: повторный скан во время перевода не должен дублировать
+    registerEntries(fresh);
+    entries.push(...fresh);
+    status.total += fresh.length;
+
+    const failedBlocks = await translateEntryList(fresh, settings, myToken);
+    if (failedBlocks.length > 0 && myToken === runToken) {
+      await translateFallbackGroups(failedBlocks, settings, myToken);
+    }
+    if (myToken === runToken && status.state === 'done') {
+      status = { ...status, message: doneMessage() };
+    }
+  } catch {
+    // Динамика не критична: оригинал на месте, следующий скан попробует ещё раз
+  } finally {
+    dynamicScanInFlight = false;
+  }
 }
 
 /** Живое переключение режима из popup: переведённое — перерисовать, нет — начать переводить */
@@ -639,6 +791,7 @@ async function translateFallbackGroups(
     fallbackEntries.push(...collectFallbackTextEntries(group));
   }
   if (fallbackEntries.length === 0) return;
+  registerEntries(fallbackEntries);
   entries.push(...fallbackEntries);
   status.total += Math.max(0, fallbackEntries.length - groups.length);
 
@@ -664,6 +817,44 @@ async function translateFallbackGroups(
     }
     status.message = `Перевожу: ${status.translated} / ${status.total}`;
   }
+}
+
+/** Перевести список записей батчами; вернуть блоки, которым нужен поузловой фолбэк */
+async function translateEntryList(
+  list: TranslatedEntry[],
+  settings: Awaited<ReturnType<typeof loadSettings>>,
+  myToken: number,
+): Promise<BlockEntry[]> {
+  const items = list.map((entry, id) => ({ id, text: entry.core }));
+  const failedBlocks: BlockEntry[] = [];
+  for (const batch of planBatches(items)) {
+    if (myToken !== runToken) break;
+    const res = (await browser.runtime.sendMessage({
+      type: 'TRANSLATE_BATCH',
+      items: batch,
+      pageTitle: document.title,
+      siteHost: location.host,
+      settings,
+    })) as TranslateBatchResponse;
+    if (!res.ok) throw new Error(res.error);
+    if (myToken !== runToken) break;
+
+    for (const item of batch) {
+      const translated = res.translations[item.id];
+      if (!translated) continue;
+      const entry = list[item.id];
+      if (!entry) continue;
+      entry.translation = translated;
+      const rendered = renderEntry(entry); // рисует в activeMode — режим можно переключать прямо на лету
+      if (!rendered && entry.kind === 'block') {
+        failedBlocks.push(entry); // переводчик съел маркеры — уйдём в поузловой фолбэк
+        continue;
+      }
+      status.translated++;
+    }
+    status.message = `Перевожу: ${status.translated} / ${status.total}`;
+  }
+  return failedBlocks;
 }
 
 async function translatePage(modeOverride?: DisplayMode): Promise<void> {
@@ -711,41 +902,15 @@ async function translatePage(modeOverride?: DisplayMode): Promise<void> {
     return { kind: 'text', node, original: node.data, prefix, core, suffix, translation: null, span: null };
   });
   entries = [...blockEntries, ...textEntries, ...attributeEntries];
+  registerEntries(entries);
+  autoSuppressed = false;
+  startObserver(); // дальше динамический контент переводится сам
   const items = entries.map((entry, id) => ({ id, text: entry.core }));
 
   status = { ...status, state: 'translating', total: items.length, message: `Перевожу: 0 / ${items.length}` };
 
-  const batches = planBatches(items);
-  const failedBlocks: BlockEntry[] = [];
   try {
-    for (const batch of batches) {
-      if (myToken !== runToken) break;
-      const res = (await browser.runtime.sendMessage({
-        type: 'TRANSLATE_BATCH',
-        items: batch,
-        pageTitle: document.title,
-        siteHost: location.host,
-        settings,
-      })) as TranslateBatchResponse;
-
-      if (!res.ok) throw new Error(res.error);
-      if (myToken !== runToken) break;
-
-      for (const item of batch) {
-        const translated = res.translations[item.id];
-        if (!translated) continue;
-        const entry = entries[item.id];
-        if (!entry) continue;
-        entry.translation = translated;
-        const rendered = renderEntry(entry); // рисует в activeMode — режим можно переключать прямо на лету
-        if (!rendered && entry.kind === 'block') {
-          failedBlocks.push(entry); // переводчик съел маркеры — уйдём в поузловой фолбэк
-          continue;
-        }
-        status.translated++;
-      }
-      status.message = `Перевожу: ${status.translated} / ${status.total}`;
-    }
+    const failedBlocks = await translateEntryList(entries, settings, myToken);
     if (failedBlocks.length > 0 && myToken === runToken) {
       await translateFallbackGroups(failedBlocks, settings, myToken);
     }
@@ -846,6 +1011,26 @@ export default defineContentScript({
     const guard = window as unknown as { __babelBosonContentLoaded?: boolean };
     if (guard.__babelBosonContentLoaded) return;
     guard.__babelBosonContentLoaded = true;
+
+    // Автоперевод английских страниц при открытии (+ следим за SPA-контентом)
+    void (async () => {
+      const settings = await loadSettings();
+      autoTranslateOn = settings.autoTranslate;
+      if (!settings.enabled || !settings.autoTranslate) return;
+      startObserver();
+      window.setTimeout(() => {
+        if (autoTranslateOn && !autoSuppressed && entries.length === 0 && pageLooksEnglish()) {
+          void translatePage();
+        }
+      }, 900);
+    })();
+    subscribeSettings((next) => {
+      autoTranslateOn = next.autoTranslate;
+      if (next.enabled && next.autoTranslate && entries.length === 0 && !autoSuppressed) {
+        startObserver();
+        if (pageLooksEnglish()) void translatePage();
+      }
+    });
 
     document.addEventListener('keydown', (e) => {
       if (e.altKey && (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'е')) {

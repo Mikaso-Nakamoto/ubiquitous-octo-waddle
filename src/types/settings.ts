@@ -21,6 +21,8 @@ export interface GeminiConfig {
 
 export interface ExtensionSettings {
   enabled: boolean;
+  /** Автоматически переводить английские страницы при открытии */
+  autoTranslate: boolean;
   /** Как показывать перевод страницы по умолчанию */
   displayMode: DisplayMode;
   provider: ProviderId;
@@ -31,6 +33,7 @@ export interface ExtensionSettings {
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
+  autoTranslate: false,
   displayMode: 'replace',
   provider: 'google',
   lmstudio: {

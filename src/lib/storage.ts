@@ -39,6 +39,7 @@ export function mergeSettings(raw: unknown): ExtensionSettings {
   const obj = raw as Partial<ExtensionSettings>;
   return {
     enabled: typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_SETTINGS.enabled,
+    autoTranslate: typeof obj.autoTranslate === 'boolean' ? obj.autoTranslate : DEFAULT_SETTINGS.autoTranslate,
     displayMode: parseDisplayMode(obj.displayMode),
     provider: parseProvider(obj.provider),
     lmstudio: {

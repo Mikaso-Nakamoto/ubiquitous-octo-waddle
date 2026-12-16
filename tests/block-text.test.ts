@@ -40,6 +40,13 @@ describe('serializeBlock', () => {
     const dom = new JSDOM('<!doctype html><body><blockquote><p>Inner text here</p></blockquote></body>');
     expect(serializeBlock(dom.window.document.querySelector('blockquote')!)).toBeNull();
   });
+  it('считает парные сегменты отдельно от атомных', () => {
+    const withLink = serializeBlock(makeBlock('Read <a href="/x">the guide</a> and run <code>make</code> now.'))!;
+    expect(withLink.pairedCount).toBe(1);
+    expect(withLink.segmentCount).toBe(2);
+    const iconOnly = serializeBlock(makeBlock('Status text with an icon <i class="icon-check"></i> shown here.'))!;
+    expect(iconOnly.pairedCount).toBe(0);
+  });
   it('код — атомный сегмент, его содержимое не переводится', () => {
     const block = makeBlock('Run <code>npm install</code> to get started with the tool.');
     const out = serializeBlock(block)!;

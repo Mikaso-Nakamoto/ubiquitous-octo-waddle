@@ -37,8 +37,11 @@ export interface TranslationRenderInput {
 export function stackedPlacement(input: {
   contentTag: string | null;
   interactiveDisplay: string;
+  /** Жирный/крупный текст: заголовок, набранный обычным div, а не h-тегом */
+  emphasized?: boolean;
 }): 'side' | 'below' {
   if (input.contentTag) return 'side';
+  if (input.emphasized) return 'side';
   if (/flex|grid/.test(input.interactiveDisplay)) return 'side';
   return 'below';
 }

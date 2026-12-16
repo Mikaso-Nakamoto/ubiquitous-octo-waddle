@@ -26,6 +26,7 @@ describe('translationRenderKind', () => {
     expect(stackedPlacement({ contentTag: 'P', interactiveDisplay: 'inline' })).toBe('side');
     expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'flex' })).toBe('side');
     expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'inline-flex' })).toBe('side');
+    expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'block', emphasized: true })).toBe('side');
     expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'block' })).toBe('below');
     expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'inline-block' })).toBe('below');
   });

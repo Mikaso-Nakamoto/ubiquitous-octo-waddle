@@ -106,6 +106,32 @@ function effectiveBackground(el: Element): RgbColor | null {
   return null;
 }
 
+/**
+ * Контейнер с фиксированной высотой и обрезкой: второй строке перевода там
+ * физически негде жить — она налезет на соседей. В таких местах в bilingual
+ * честнее просто заменить текст.
+ */
+function hasConstrainedAncestor(el: Element, maxLevels = 4): boolean {
+  let current: Element | null = el;
+  for (let level = 0; current && level < maxLevels; level++) {
+    if (current.tagName === 'BODY' || current.tagName === 'HTML') break;
+    const style = window.getComputedStyle(current);
+    const clipped = style.overflowY === 'hidden' || style.overflowY === 'clip' ||
+      style.overflow === 'hidden' || style.overflow === 'clip';
+    const lineClamped = (style as CSSStyleDeclaration & { webkitLineClamp?: string }).webkitLineClamp;
+    if (lineClamped && lineClamped !== 'none' && lineClamped !== '') return true;
+    if (
+      clipped &&
+      current.clientHeight > 0 &&
+      current.scrollHeight > current.clientHeight + 2
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
 function paletteFor(el: Element): AdaptivePalette {
   const cached = paletteCache.get(el);
   if (cached) return cached;
@@ -211,6 +237,8 @@ function collectBlockEntries(): BlockEntry[] {
     if (el.querySelector('button, input, select, textarea, img, svg, video, canvas')) continue;
     const serialized = serializeBlock(el);
     if (!serialized) continue;
+    // Одна иконка или <br> — не повод группировать: тексту хватит поузлового перевода
+    if (serialized.pairedCount === 0) continue;
     if (serialized.text.length > 1800) continue; // слишком большой блок — честнее по узлам
     if (!shouldTranslateText(serialized.plainText)) continue;
 
@@ -249,7 +277,7 @@ function renderEntry(entry: TranslatedEntry): boolean {
     if (entry.groupDisabled) return true;
     if (!entry.element.isConnected) return true;
 
-    if (activeMode === 'bilingual') {
+    if (activeMode === 'bilingual' && !hasConstrainedAncestor(entry.element)) {
       // Оригинал и его inline-стили возвращаем как были (если до этого стояла замена)
       if (entry.originalStyle === null) entry.element.removeAttribute('style');
       else entry.element.setAttribute('style', entry.originalStyle);
@@ -257,7 +285,7 @@ function renderEntry(entry: TranslatedEntry): boolean {
       const built = buildTranslatedFragment(entry.element.cloneNode(true) as Element, entry.translation);
       if (!built) return false;
       const palette = paletteFor(entry.element);
-      const chipStyle = `display:block;flex:0 0 100%;grid-column:1 / -1;width:fit-content;max-width:100%;box-sizing:border-box;margin-top:4px;padding:3px 8px;border-radius:5px;background:${palette.background};color:${palette.color};font-size:.95em;line-height:1.45;white-space:normal;`;
+      const chipStyle = `display:block;flex:0 0 100%;grid-column:1 / -1;width:fit-content;max-width:100%;box-sizing:border-box;margin:6px 0 4px;padding:5px 9px;border-radius:5px;background:${palette.background};color:${palette.color};font-size:.95em;line-height:1.55;white-space:normal;`;
 
       const selfStyle = window.getComputedStyle(entry.element);
       const parentDisplay = entry.element.parentElement
@@ -294,6 +322,8 @@ function renderEntry(entry: TranslatedEntry): boolean {
     template.innerHTML = entry.originalHTML;
     const built = buildTranslatedFragment(template, entry.translation);
     if (!built) return false;
+    if (entry.originalStyle === null) entry.element.removeAttribute('style');
+    else entry.element.setAttribute('style', entry.originalStyle);
     entry.element.replaceChildren(...Array.from(built.childNodes));
     return true;
   }
@@ -318,7 +348,7 @@ function renderEntry(entry: TranslatedEntry): boolean {
     inInteractiveContext: Boolean(parent.closest(INTERACTIVE_CONTEXT_SELECTOR)),
     textLength: entry.core.length,
   });
-  if (kind === 'replace') {
+  if (kind === 'replace' || hasConstrainedAncestor(parent)) {
     entry.node.data = entry.prefix + entry.translation + entry.suffix;
     return true;
   }
@@ -333,17 +363,21 @@ function renderEntry(entry: TranslatedEntry): boolean {
     // flex-кнопка или навигация) — сбоку в той же кнопке, мельче и с отступом;
     // в остальных местах — второй строкой под оригиналом.
     const stackedAncestor = parent.closest(STACKED_CONTEXT_SELECTOR);
+    const parentStyle = window.getComputedStyle(parent);
+    const fontWeight = parseInt(parentStyle.fontWeight, 10) || 400;
     const placement = stackedPlacement({
       contentTag: contentAncestor?.tagName ?? null,
       interactiveDisplay: stackedAncestor ? window.getComputedStyle(stackedAncestor).display : '',
+      // Заголовки, набранные обычным div: жирно или крупно — значит фраза, а не кнопка-строка
+      emphasized: fontWeight >= 600 || parseFloat(parentStyle.fontSize) >= 17,
     });
     span.style.cssText =
       placement === 'side'
         ? [
             'display:inline-block',
-            'margin-left:6px',
+            'margin-left:8px',
             'font-size:.8em',
-            'line-height:1.2',
+            'line-height:1.35',
             'opacity:.75',
             'white-space:normal',
             'vertical-align:baseline',
@@ -354,10 +388,10 @@ function renderEntry(entry: TranslatedEntry): boolean {
             'width:100%',
             'box-sizing:border-box',
             'font-size:.8em',
-            'line-height:1.2',
             'opacity:.75',
             'white-space:normal',
-            'margin-top:1px',
+            'margin-top:3px',
+            'line-height:1.35',
           ].join(';');
     entry.node.parentNode?.insertBefore(span, entry.node.nextSibling);
     entry.span = span;
@@ -372,23 +406,23 @@ function renderEntry(entry: TranslatedEntry): boolean {
           'width:fit-content',
           'max-width:100%',
           'box-sizing:border-box',
-          'margin-top:3px',
-          'padding:2px 7px',
+          'margin:6px 0 4px',
+          'padding:5px 9px',
           'border-radius:5px',
           `background:${palette.background}`,
           `color:${palette.color}`,
           'font-size:.93em',
-          'line-height:1.4',
+          'line-height:1.55',
         ].join(';')
       : [
           'display:inline',
-          'margin-left:6px',
-          'padding:1px 5px',
+          'margin-left:8px',
+          'padding:2px 6px',
           'border-radius:4px',
           `background:${palette.background}`,
           `color:${palette.color}`,
           'font-size:.93em',
-          'line-height:1.35',
+          'line-height:1.5',
           '-webkit-box-decoration-break:clone',
           'box-decoration-break:clone',
         ].join(';');

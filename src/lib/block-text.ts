@@ -32,6 +32,8 @@ export interface SerializedBlock {
   plainText: string;
   /** Сколько inline-элементов внутри (0 — группировать нечего) */
   segmentCount: number;
+  /** Сколько из них парных (ссылки, выделения): только они оправдывают группировку */
+  pairedCount: number;
 }
 
 export function stripBlockMarkers(text: string): string {
@@ -41,6 +43,7 @@ export function stripBlockMarkers(text: string): string {
 export function serializeBlock(root: Element): SerializedBlock | null {
   const segmentElements: Element[] = [];
   const parts: string[] = [];
+  let pairedCount = 0;
   let invalid = false;
 
   const walkChildren = (node: Element): void => {
@@ -62,6 +65,7 @@ export function serializeBlock(root: Element): SerializedBlock | null {
         parts.push(`⟦${id}/⟧`);
         continue;
       }
+      pairedCount++;
       parts.push(`⟦${id}⟧`);
       walkChildren(el);
       parts.push(`⟦/${id}⟧`);
@@ -73,7 +77,12 @@ export function serializeBlock(root: Element): SerializedBlock | null {
 
   const text = parts.join('').replace(/\s+/g, ' ').trim();
   if (segmentElements.length === 0) return null;
-  return { text, plainText: stripBlockMarkers(text).trim(), segmentCount: segmentElements.length };
+  return {
+    text,
+    plainText: stripBlockMarkers(text).trim(),
+    segmentCount: segmentElements.length,
+    pairedCount,
+  };
 }
 
 /** Элементы-сегменты клона блока в том же порядке, в каком serializeBlock раздаёт id */

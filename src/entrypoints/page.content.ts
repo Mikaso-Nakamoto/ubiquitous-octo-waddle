@@ -1,17 +1,33 @@
+import {
+  buildAdaptivePalette,
+  parseCssColor,
+  type AdaptivePalette,
+  type RgbColor,
+} from '../lib/adaptive-color';
+import { bilingualPlacement } from '../lib/bilingual-layout';
 import { planBatches } from '../lib/chunk-planner';
 import { loadSettings } from '../lib/storage';
 import { shouldTranslateText, splitPreservingWhitespace } from '../lib/text-utils';
 import type { ContentRequest, PageStatus, TranslateBatchResponse } from '../types/messages';
-import type { ExtensionSettings } from '../types/settings';
+import type { DisplayMode } from '../types/settings';
 
 const SKIP_TAGS = new Set([
   'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION',
   'CODE', 'PRE', 'SVG', 'CANVAS', 'IFRAME', 'OBJECT', 'EMBED', 'HEAD', 'TITLE',
 ]);
 
-interface OriginalNode {
+const INLINE_CONTEXT_SELECTOR =
+  'a, button, label, summary, [role="button"], [role="menuitem"], [role="tab"], [role="option"]';
+
+interface TranslatedEntry {
   node: Text;
+  /** Полный исходный node.data — чтобы откат и смена режима были 1-в-1 */
   original: string;
+  prefix: string;
+  core: string;
+  suffix: string;
+  translation: string | null;
+  span: HTMLSpanElement | null;
 }
 
 let status: PageStatus = {
@@ -21,13 +37,47 @@ let status: PageStatus = {
   provider: 'google',
   mode: 'replace',
   message: 'Страница не переведена',
-  url: location.href,
-  title: document.title,
+  url: '',
+  title: '',
 };
 
-let originals: OriginalNode[] = [];
-let bilingualNodes: HTMLElement[] = [];
+/** Статус для popup: url/title заполняются в момент ответа, а не при импорте модуля */
+function currentStatus(): PageStatus {
+  return { ...status, url: location.href, title: document.title };
+}
+
+let entries: TranslatedEntry[] = [];
+let activeMode: DisplayMode = 'replace';
 let runToken = 0;
+
+/* ---------- Адаптивные цвета под конкретное место страницы ---------- */
+
+const paletteCache = new Map<Element, AdaptivePalette>();
+
+function effectiveBackground(el: Element): RgbColor | null {
+  let current: Element | null = el;
+  while (current) {
+    const parsed = parseCssColor(window.getComputedStyle(current).backgroundColor);
+    if (parsed && parsed.a >= 0.95) return parsed;
+    if (parsed && parsed.a > 0) {
+      // Полупрозрачный фон поверх неизвестного — берём его как есть, дальше не гадаем
+      return parsed;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function paletteFor(el: Element): AdaptivePalette {
+  const cached = paletteCache.get(el);
+  if (cached) return cached;
+  const fg = parseCssColor(window.getComputedStyle(el).color);
+  const palette = buildAdaptivePalette(effectiveBackground(el), fg);
+  paletteCache.set(el, palette);
+  return palette;
+}
+
+/* ---------- Сбор текста ---------- */
 
 function collectTextNodes(): Text[] {
   if (!document.body) return [];
@@ -63,70 +113,134 @@ function collectTextNodes(): Text[] {
   return result;
 }
 
-function applyTranslation(
-  node: Text,
-  core: string,
-  prefix: string,
-  suffix: string,
-  translated: string,
-  mode: ExtensionSettings['displayMode'],
-): void {
-  if (mode === 'replace') {
-    node.data = prefix + translated + suffix;
+/* ---------- Отрисовка: replace / bilingual, живая смена режима ---------- */
+
+function renderEntry(entry: TranslatedEntry): void {
+  if (!entry.node.isConnected || entry.translation === null) return;
+  entry.span?.remove();
+  entry.span = null;
+
+  if (activeMode === 'replace') {
+    entry.node.data = entry.prefix + entry.translation + entry.suffix;
     return;
   }
-  // bilingual: оригинал не трогаем, перевод — отдельным узлом сразу после текста
+
+  // bilingual: оригинал возвращаем как был, перевод — плашкой в цветах самой страницы
+  entry.node.data = entry.original;
+  const parent = entry.node.parentElement;
+  if (!parent) return;
+  const palette = paletteFor(parent);
+  const placement = bilingualPlacement({
+    parentTag: parent.tagName,
+    inInlineContext: Boolean(parent.closest(INLINE_CONTEXT_SELECTOR)),
+    textLength: entry.core.length,
+  });
+
   const span = document.createElement('span');
   span.dataset.bbTranslation = 'true';
-  span.textContent = translated;
+  span.textContent = entry.translation;
   span.style.cssText =
-    'display:block;margin-top:2px;padding:2px 6px;border-left:2px solid #f5b942;background:rgba(245,185,66,.10);color:inherit;opacity:.92;font-size:.92em;line-height:1.35;border-radius:0 4px 4px 0;';
-  node.parentNode?.insertBefore(span, node.nextSibling);
-  bilingualNodes.push(span);
-  void core;
+    placement === 'block'
+      ? [
+          'display:block',
+          'width:fit-content',
+          'max-width:100%',
+          'box-sizing:border-box',
+          'margin-top:3px',
+          'padding:2px 7px',
+          'border-radius:5px',
+          `background:${palette.background}`,
+          `color:${palette.color}`,
+          'font-size:.93em',
+          'line-height:1.4',
+        ].join(';')
+      : [
+          'display:inline',
+          'margin-left:6px',
+          'padding:1px 5px',
+          'border-radius:4px',
+          `background:${palette.background}`,
+          `color:${palette.color}`,
+          'font-size:.93em',
+          'line-height:1.35',
+          '-webkit-box-decoration-break:clone',
+          'box-decoration-break:clone',
+        ].join(';');
+  entry.node.parentNode?.insertBefore(span, entry.node.nextSibling);
+  entry.span = span;
+}
+
+/** Перерисовать всё уже переведённое в текущем режиме — без единого сетевого запроса */
+function renderAllEntries(): void {
+  for (const entry of entries) renderEntry(entry);
+}
+
+function doneMessage(): string {
+  return activeMode === 'replace'
+    ? `Готово: заменено ${status.translated} фрагментов. Alt+T — вернуть оригинал`
+    : `Готово: добавлено ${status.translated} переводов. Alt+T — убрать`;
 }
 
 function restorePage(): void {
   runToken++; // отменяет все идущие батчи
-  for (const { node, original } of originals) {
-    if (node.isConnected) node.data = original;
+  for (const entry of entries) {
+    entry.span?.remove();
+    entry.span = null;
+    if (entry.node.isConnected) entry.node.data = entry.original;
   }
-  for (const el of bilingualNodes) el.remove();
-  originals = [];
-  bilingualNodes = [];
+  entries = [];
+  paletteCache.clear();
   status = {
     ...status,
     state: 'idle',
     translated: 0,
     total: 0,
     message: 'Показан оригинал',
-    url: location.href,
-    title: document.title,
+    url: '',
+    title: '',
   };
 }
 
-async function translatePage(): Promise<void> {
-  if (status.state === 'translating' || status.state === 'collecting') return;
+/** Живое переключение режима из popup: переведённое — перерисовать, нет — начать переводить */
+function setMode(mode: DisplayMode): void {
+  activeMode = mode;
+  status = { ...status, mode };
+  if (entries.length === 0) {
+    void translatePage(mode);
+    return;
+  }
+  renderAllEntries();
+  if (status.state === 'done') status = { ...status, message: doneMessage() };
+}
+
+async function translatePage(modeOverride?: DisplayMode): Promise<void> {
+  if (status.state === 'translating' || status.state === 'collecting') {
+    if (modeOverride) setMode(modeOverride);
+    return;
+  }
   const settings = await loadSettings();
+  const mode = modeOverride ?? settings.displayMode;
   if (!settings.enabled) {
-    status = { ...status, state: 'error', message: 'Расширение выключено в настройках', provider: settings.provider, mode: settings.displayMode };
+    status = { ...status, state: 'error', message: 'Расширение выключено в настройках', provider: settings.provider, mode };
     return;
   }
 
   // Повторный перевод уже переведённой страницы не должен переводить RU->RU
-  if (originals.length > 0) restorePage();
+  if (entries.length > 0) restorePage();
   const myToken = ++runToken;
+  activeMode = mode;
 
   status = {
     state: 'collecting',
     translated: 0,
     total: 0,
     provider: settings.provider,
-    mode: settings.displayMode,
+    mode,
     message: 'Собираю текст на странице…',
     url: location.href,
     title: document.title,
   };
+  paletteCache.clear();
 
   const nodes = collectTextNodes();
   if (nodes.length === 0) {
@@ -134,11 +248,11 @@ async function translatePage(): Promise<void> {
     return;
   }
 
-  const items = nodes.map((node, id) => {
-    originals.push({ node, original: node.data });
-    const { core } = splitPreservingWhitespace(node.data);
-    return { id, text: core };
+  entries = nodes.map((node) => {
+    const { prefix, core, suffix } = splitPreservingWhitespace(node.data);
+    return { node, original: node.data, prefix, core, suffix, translation: null, span: null };
   });
+  const items = entries.map((entry, id) => ({ id, text: entry.core }));
 
   status = { ...status, state: 'translating', total: items.length, message: `Перевожу: 0 / ${items.length}` };
 
@@ -160,27 +274,19 @@ async function translatePage(): Promise<void> {
       for (const item of batch) {
         const translated = res.translations[item.id];
         if (!translated) continue;
-        const node = nodes[item.id];
-        if (!node.isConnected) continue;
-        const { prefix, suffix, core } = splitPreservingWhitespace(node.data);
-        applyTranslation(node, core, prefix, suffix, translated, settings.displayMode);
+        const entry = entries[item.id];
+        if (!entry) continue;
+        entry.translation = translated;
+        renderEntry(entry); // рисует в activeMode — режим можно переключать прямо на лету
         status.translated++;
       }
       status.message = `Перевожу: ${status.translated} / ${status.total}`;
     }
     if (myToken === runToken) {
-      status = {
-        ...status,
-        state: 'done',
-        message:
-          settings.displayMode === 'replace'
-            ? `Готово: заменено ${status.translated} фрагментов. Alt+T — вернуть оригинал`
-            : `Готово: добавлено ${status.translated} переводов. Alt+T — убрать`,
-      };
+      status = { ...status, state: 'done', message: doneMessage() };
     }
   } catch (err) {
     if (myToken !== runToken) return;
-    // Частично переведённое не оставляем мусором в bilingual, а в replace честно показываем ошибку
     status = {
       ...status,
       state: 'error',
@@ -189,8 +295,13 @@ async function translatePage(): Promise<void> {
   }
 }
 
+/* ---------- Карточка перевода выделения ---------- */
+
+let dismissSelectionCard: (() => void) | null = null;
+
 function showSelectionCard(original: string, translation: string): void {
-  document.getElementById('babel-boson-selection-card')?.remove();
+  dismissSelectionCard?.();
+
   const selection = window.getSelection();
   let top = window.scrollY + 80;
   let left = window.scrollX + 24;
@@ -202,6 +313,12 @@ function showSelectionCard(original: string, translation: string): void {
     }
   }
 
+  // Карточка — в цветах самой страницы, а не в своём тёмном окне
+  const palette = buildAdaptivePalette(
+    document.body ? effectiveBackground(document.body) : null,
+    document.body ? parseCssColor(window.getComputedStyle(document.body).color) : null,
+  );
+
   const card = document.createElement('div');
   card.id = 'babel-boson-selection-card';
   card.style.cssText = [
@@ -210,12 +327,12 @@ function showSelectionCard(original: string, translation: string): void {
     `left:${Math.max(8, left)}px`,
     'z-index:2147483647',
     'max-width:360px',
-    'background:#141419',
-    'color:#f2f2f2',
-    'border:1px solid rgba(255,255,255,.16)',
+    `background:${palette.background}`,
+    `color:${palette.color}`,
+    `border:1px solid ${palette.border}`,
     'border-radius:10px',
-    'padding:10px 12px',
-    'box-shadow:0 10px 32px rgba(0,0,0,.45)',
+    'padding:10px 28px 10px 12px',
+    'box-shadow:0 10px 32px rgba(0,0,0,.35)',
     'font:13px/1.45 system-ui,sans-serif',
   ].join(';');
 
@@ -228,12 +345,30 @@ function showSelectionCard(original: string, translation: string): void {
   const close = document.createElement('button');
   close.textContent = '×';
   close.style.cssText =
-    'position:absolute;top:4px;right:8px;background:none;border:none;color:#aaa;font-size:17px;cursor:pointer;padding:2px;';
-  close.addEventListener('click', () => card.remove());
+    'position:absolute;top:4px;right:8px;background:none;border:none;color:inherit;opacity:.55;font-size:17px;cursor:pointer;padding:2px;';
 
   card.append(src, dst, close);
   document.documentElement.appendChild(card);
-  setTimeout(() => card.remove(), 20_000);
+
+  // Закрытие: крестик, клик в любое место вне карточки, Esc. Слушатели снимаются вместе с карточкой
+  const timer = window.setTimeout(() => dismiss(), 20_000);
+  function dismiss(): void {
+    window.clearTimeout(timer);
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('keydown', onKeyDown, true);
+    card.remove();
+    if (dismissSelectionCard === dismiss) dismissSelectionCard = null;
+  }
+  function onPointerDown(e: PointerEvent): void {
+    if (!card.contains(e.target as Node)) dismiss();
+  }
+  function onKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') dismiss();
+  }
+  close.addEventListener('click', dismiss);
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('keydown', onKeyDown, true);
+  dismissSelectionCard = dismiss;
 }
 
 export default defineContentScript({
@@ -243,7 +378,7 @@ export default defineContentScript({
     document.addEventListener('keydown', (e) => {
       if (e.altKey && (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'е')) {
         e.preventDefault();
-        if (status.state === 'done' || originals.length > 0 || bilingualNodes.length > 0) restorePage();
+        if (status.state === 'done' || entries.length > 0) restorePage();
         else void translatePage();
       }
     });
@@ -254,19 +389,22 @@ export default defineContentScript({
       switch (req.type) {
         case 'CONTENT_TRANSLATE_PAGE':
           void translatePage();
-          return { ...status, url: location.href, title: document.title };
+          return currentStatus();
+        case 'CONTENT_SET_MODE':
+          setMode(req.mode);
+          return currentStatus();
         case 'CONTENT_RESTORE_PAGE':
           restorePage();
           return { ...status };
         case 'CONTENT_TOGGLE_PAGE':
-          if (status.state === 'done' || originals.length > 0 || bilingualNodes.length > 0) restorePage();
+          if (status.state === 'done' || entries.length > 0) restorePage();
           else void translatePage();
-          return { ...status, url: location.href, title: document.title };
+          return currentStatus();
         case 'CONTENT_GET_STATUS':
-          return { ...status, url: location.href, title: document.title };
+          return currentStatus();
         case 'SHOW_SELECTION_TRANSLATION':
           showSelectionCard(req.original, req.translation);
-          return { ...status, url: location.href, title: document.title };
+          return currentStatus();
         default:
           return undefined;
       }

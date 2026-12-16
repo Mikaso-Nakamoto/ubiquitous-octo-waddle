@@ -43,15 +43,20 @@ async function initPopup(): Promise<void> {
   };
   paintMode();
 
+  const tabId = await getActiveTabId();
+  let pollTimer: number | undefined;
+
+  // Выбор режима действует сразу: переведённая страница перерисуется без сети,
+  // непереведённая — начнёт переводиться в выбранном режиме
   const setMode = async (mode: DisplayMode) => {
     settings = await saveSettings({ displayMode: mode });
     paintMode();
+    if (tabId !== null) {
+      await sendToTab(tabId, { type: 'CONTENT_SET_MODE', mode });
+    }
   };
   modeReplace.addEventListener('click', () => void setMode('replace'));
   modeBilingual.addEventListener('click', () => void setMode('bilingual'));
-
-  const tabId = await getActiveTabId();
-  let pollTimer: number | undefined;
 
   const paintStatus = (st: PageStatus | null) => {
     if (!st) {

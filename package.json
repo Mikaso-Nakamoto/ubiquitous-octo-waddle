@@ -1,6 +1,6 @@
 {
   "name": "babel-boson",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Babel Boson — перевод веб-страниц EN->RU (Google бесплатно / LM Studio локально / OpenAI / Gemini) для Zen Browser (Firefox MV3)",
   "type": "module",

@@ -57,6 +57,7 @@ export interface HealthCheckResponse {
 /** Messages sent from popup/background to the content script in a tab */
 export type ContentRequest =
   | { type: 'CONTENT_TRANSLATE_PAGE' }
+  | { type: 'CONTENT_SET_MODE'; mode: DisplayMode }
   | { type: 'CONTENT_RESTORE_PAGE' }
   | { type: 'CONTENT_TOGGLE_PAGE' }
   | { type: 'CONTENT_GET_STATUS' }

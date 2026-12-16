@@ -16,6 +16,7 @@ const PROTECTED_TERMS = new Set([
   'scala', 'swift', 'perl', 'sql', 'html', 'css', 'objective-c',
   'github', 'gitlab', 'bitbucket', 'docker', 'kubernetes', 'linux',
   'windows', 'macos', 'android', 'ios', 'codewars', 'zen', 'firefox',
+  'solidity', 'Claude', 'Anthropic',
 ]);
 
 export function isProtectedTerm(raw: string): boolean {

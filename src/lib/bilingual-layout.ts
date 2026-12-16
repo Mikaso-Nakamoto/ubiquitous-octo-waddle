@@ -27,6 +27,37 @@ export interface TranslationRenderInput {
  * - `replace` — подписи полей и короткие служебные строки вне контентных
  *   тегов: плашке там негде жить, она наслаивается на соседние элементы
  */
+/**
+ * Куда именно ставить перевод кнопки/ссылки:
+ * - `side` — сбоку в той же кнопке/ссылке, мельче и с отступом. Для ссылок
+ *   внутри предложений и заголовков (иначе блок под ссылкой роняет скобки и
+ *   рвёт фразу) и для flex-кнопок/навигации, где «вниз» физически некуда.
+ * - `below` — второй строкой под оригиналом (футер-ссылки, обычные кнопки).
+ */
+export function stackedPlacement(input: {
+  contentTag: string | null;
+  interactiveDisplay: string;
+}): 'side' | 'below' {
+  if (input.contentTag) return 'side';
+  if (/flex|grid/.test(input.interactiveDisplay)) return 'side';
+  return 'below';
+}
+
+/**
+ * Куда вставлять переведённый блок в bilingual:
+ * - `inner` — внутрь того же блока под его содержимое. Если вставить
+ *   соседним элементом во flex/grid-ряд, перевод уедет вправо колонкой
+ *   и налезет на соседей (футеры, карточки, статусные строки).
+ * - `sibling` — отдельным блоком после оригинала в обычном потоке.
+ */
+export function blockBilingualPlacement(input: {
+  parentDisplay: string;
+  selfDisplay: string;
+}): 'inner' | 'sibling' {
+  if (/flex|grid/.test(input.parentDisplay) || /flex|grid/.test(input.selfDisplay)) return 'inner';
+  return 'sibling';
+}
+
 export function translationRenderKind(input: TranslationRenderInput): TranslationRenderKind {
   if (input.inStackedContext) return 'bilingual-stacked';
   if (input.inInteractiveContext) return 'replace';

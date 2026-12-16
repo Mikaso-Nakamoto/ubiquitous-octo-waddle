@@ -5,7 +5,7 @@ import {
   type AdaptivePalette,
   type RgbColor,
 } from '../lib/adaptive-color';
-import { translationRenderKind } from '../lib/bilingual-layout';
+import { blockBilingualPlacement, stackedPlacement, translationRenderKind } from '../lib/bilingual-layout';
 import { buildTranslatedFragment, serializeBlock } from '../lib/block-text';
 import { planBatches } from '../lib/chunk-planner';
 import { loadSettings } from '../lib/storage';
@@ -55,6 +55,7 @@ interface BlockEntry extends BaseEntry {
   kind: 'block';
   element: Element;
   originalHTML: string;
+  originalStyle: string | null;
   /** Маркеры перевода не сохранились — блок переведён по узлам, повторно не трогаем */
   groupDisabled?: boolean;
 }
@@ -200,7 +201,9 @@ function collectBlockEntries(): BlockEntry[] {
   const result: BlockEntry[] = [];
   for (const el of document.querySelectorAll(BLOCK_CANDIDATE_SELECTOR)) {
     if (el.closest('script, style, noscript, svg, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation]')) continue;
-    if (el.closest(INTERACTIVE_CONTEXT_SELECTOR)) continue;
+    // Навигацию и шапку блоками не группируем — там ссылки переведём по отдельности
+    if (el.closest('header, nav')) continue;
+    if (el.closest(STACKED_CONTEXT_SELECTOR)) continue;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     if (el.getClientRects().length === 0) continue;
@@ -215,6 +218,7 @@ function collectBlockEntries(): BlockEntry[] {
       kind: 'block',
       element: el,
       originalHTML: el.innerHTML,
+      originalStyle: el.getAttribute('style'),
       original: el.innerHTML,
       prefix: '',
       core: serialized.text,
@@ -246,19 +250,41 @@ function renderEntry(entry: TranslatedEntry): boolean {
     if (!entry.element.isConnected) return true;
 
     if (activeMode === 'bilingual') {
-      // Оригинал возвращаем как был (если до этого стояла замена), перевод — целым блоком ниже
+      // Оригинал и его inline-стили возвращаем как были (если до этого стояла замена)
+      if (entry.originalStyle === null) entry.element.removeAttribute('style');
+      else entry.element.setAttribute('style', entry.originalStyle);
       entry.element.innerHTML = entry.originalHTML;
       const built = buildTranslatedFragment(entry.element.cloneNode(true) as Element, entry.translation);
       if (!built) return false;
+      const palette = paletteFor(entry.element);
+      const chipStyle = `display:block;flex:0 0 100%;grid-column:1 / -1;width:fit-content;max-width:100%;box-sizing:border-box;margin-top:4px;padding:3px 8px;border-radius:5px;background:${palette.background};color:${palette.color};font-size:.95em;line-height:1.45;white-space:normal;`;
+
+      const selfStyle = window.getComputedStyle(entry.element);
+      const parentDisplay = entry.element.parentElement
+        ? window.getComputedStyle(entry.element.parentElement).display
+        : '';
+      const placement = blockBilingualPlacement({ parentDisplay, selfDisplay: selfStyle.display });
+
+      if (placement === 'inner') {
+        // Во flex/grid окружении соседний блок уедет вправо колонкой —
+        // вставляем перевод внутрь того же блока, под его содержимое
+        if (/flex/.test(selfStyle.display)) {
+          (entry.element as HTMLElement).style.flexWrap = 'wrap';
+        }
+        const host = document.createElement('span');
+        host.setAttribute('data-bb-translation', 'true');
+        host.setAttribute('style', chipStyle);
+        host.append(...Array.from(built.childNodes));
+        entry.element.appendChild(host);
+        entry.span = host;
+        return true;
+      }
+
       const sibling = entry.element.cloneNode(false) as Element;
       sibling.removeAttribute('id');
       sibling.setAttribute('data-bb-translation', 'true');
       sibling.append(...Array.from(built.childNodes));
-      const palette = paletteFor(entry.element);
-      sibling.setAttribute(
-        'style',
-        `${sibling.getAttribute('style') ?? ''};display:block;width:fit-content;max-width:100%;box-sizing:border-box;margin-top:4px;padding:3px 8px;border-radius:5px;background:${palette.background};color:${palette.color};font-size:.95em;line-height:1.45;`,
-      );
+      sibling.setAttribute('style', `${sibling.getAttribute('style') ?? ''};${chipStyle}`);
       entry.element.parentNode?.insertBefore(sibling, entry.element.nextSibling);
       entry.span = sibling as HTMLElement;
       return true;
@@ -303,18 +329,36 @@ function renderEntry(entry: TranslatedEntry): boolean {
   span.textContent = entry.translation;
 
   if (kind === 'bilingual-stacked') {
-    // Без плашки и фона: просто вторая строка внутри кнопки/ссылки
-    span.style.cssText = [
-      'display:block',
-      'flex-basis:100%',
-      'width:100%',
-      'box-sizing:border-box',
-      'font-size:.8em',
-      'line-height:1.2',
-      'opacity:.75',
-      'white-space:normal',
-      'margin-top:1px',
-    ].join(';');
+    // Без плашки и фона. Где «вниз» некуда (ссылка в предложении/заголовке,
+    // flex-кнопка или навигация) — сбоку в той же кнопке, мельче и с отступом;
+    // в остальных местах — второй строкой под оригиналом.
+    const stackedAncestor = parent.closest(STACKED_CONTEXT_SELECTOR);
+    const placement = stackedPlacement({
+      contentTag: contentAncestor?.tagName ?? null,
+      interactiveDisplay: stackedAncestor ? window.getComputedStyle(stackedAncestor).display : '',
+    });
+    span.style.cssText =
+      placement === 'side'
+        ? [
+            'display:inline-block',
+            'margin-left:6px',
+            'font-size:.8em',
+            'line-height:1.2',
+            'opacity:.75',
+            'white-space:normal',
+            'vertical-align:baseline',
+          ].join(';')
+        : [
+            'display:block',
+            'flex-basis:100%',
+            'width:100%',
+            'box-sizing:border-box',
+            'font-size:.8em',
+            'line-height:1.2',
+            'opacity:.75',
+            'white-space:normal',
+            'margin-top:1px',
+          ].join(';');
     entry.node.parentNode?.insertBefore(span, entry.node.nextSibling);
     entry.span = span;
     return true;
@@ -372,7 +416,11 @@ function restorePage(): void {
     if (entry.kind === 'attr') {
       if (entry.element.isConnected) entry.element.setAttribute(entry.attr, entry.original);
     } else if (entry.kind === 'block') {
-      if (entry.element.isConnected) entry.element.innerHTML = entry.originalHTML;
+      if (entry.element.isConnected) {
+        entry.element.innerHTML = entry.originalHTML;
+        if (entry.originalStyle === null) entry.element.removeAttribute('style');
+        else entry.element.setAttribute('style', entry.originalStyle);
+      }
     } else if (entry.node.isConnected) {
       entry.node.data = entry.original;
     }

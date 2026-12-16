@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { translationRenderKind } from '../src/lib/bilingual-layout';
+import { blockBilingualPlacement, stackedPlacement, translationRenderKind } from '../src/lib/bilingual-layout';
 
 const base = {
   parentTag: 'SPAN',
@@ -20,6 +20,19 @@ describe('translationRenderKind', () => {
   });
   it('подписи полей заменяются — форме не нужен второй ряд в label', () => {
     expect(translationRenderKind({ ...base, parentTag: 'LABEL', inInteractiveContext: true, textLength: 25 })).toBe('replace');
+  });
+  it('стэк кнопки/ссылки: в предложении и во flex — сбоку, в обычном потоке — снизу', () => {
+    expect(stackedPlacement({ contentTag: 'H2', interactiveDisplay: 'block' })).toBe('side');
+    expect(stackedPlacement({ contentTag: 'P', interactiveDisplay: 'inline' })).toBe('side');
+    expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'flex' })).toBe('side');
+    expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'inline-flex' })).toBe('side');
+    expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'block' })).toBe('below');
+    expect(stackedPlacement({ contentTag: null, interactiveDisplay: 'inline-block' })).toBe('below');
+  });
+  it('блок во flex/grid окружении вставляется внутрь, в обычном потоке — соседом', () => {
+    expect(blockBilingualPlacement({ parentDisplay: 'flex', selfDisplay: 'block' })).toBe('inner');
+    expect(blockBilingualPlacement({ parentDisplay: 'block', selfDisplay: 'grid' })).toBe('inner');
+    expect(blockBilingualPlacement({ parentDisplay: 'block', selfDisplay: 'block' })).toBe('sibling');
   });
   it('короткие служебные строки в div/span заменяются, длинная проза остаётся двуязычной', () => {
     expect(translationRenderKind({ ...base, parentTag: 'DIV', textLength: 40 })).toBe('replace');

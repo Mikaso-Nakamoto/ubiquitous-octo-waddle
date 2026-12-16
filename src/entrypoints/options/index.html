@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Babel Fish — настройки перевода страниц</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <h1>Babel Fish — перевод страниц</h1>
+      <p class="lead">Перевод веб-страниц с английского на русский для Zen Browser / Firefox. Настройки сохраняются автоматически.</p>
+
+      <section>
+        <h2>Движок перевода</h2>
+        <label>Провайдер
+          <select id="provider">
+            <option value="google">Google Translate (бесплатно, без ключей)</option>
+            <option value="lmstudio">LM Studio (локально, приватно)</option>
+            <option value="openai">OpenAI-совместимый API</option>
+            <option value="gemini">Google Gemini API</option>
+          </select>
+        </label>
+
+        <div id="panel-google" class="panel">
+          <p class="note">Бесплатный endpoint <code>translate.googleapis.com</code> — тот же, что используют популярные бесплатные расширения. Ключи не нужны. При частых запросах Google может временно вернуть 429 — расширение подождёт и повторит.</p>
+        </div>
+
+        <div id="panel-lmstudio" class="panel hidden">
+          <label>Base URL <input type="url" id="lms-url" placeholder="http://127.0.0.1:1234/v1" /></label>
+          <label>Модель <input type="text" id="lms-model" list="lms-models" placeholder="auto" /></label>
+          <datalist id="lms-models"></datalist>
+          <p class="note">В LM Studio: загрузи модель → вкладка Developer → Start Server (порт 1234). Для 8 ГБ VRAM хорошо подходят <code>HY-MT2-7B</code>, <code>gemma-4-e4b</code>, <code>T-lite-it-2.1</code> (Q4_K_M). У обычных моделей лучше отключить Thinking.</p>
+        </div>
+
+        <div id="panel-openai" class="panel hidden">
+          <label>Base URL <input type="url" id="oai-url" placeholder="https://api.openai.com/v1" /></label>
+          <label>API Key <input type="password" id="oai-key" placeholder="sk-..." autocomplete="off" /></label>
+          <label>Модель <input type="text" id="oai-model" placeholder="gpt-4o-mini" /></label>
+          <p class="note">Подходит любой OpenAI-совместимый endpoint: OpenAI, OpenRouter, Together, локальные серверы и т.д.</p>
+        </div>
+
+        <div id="panel-gemini" class="panel hidden">
+          <label>API Key <input type="password" id="gem-key" placeholder="AIza..." autocomplete="off" /></label>
+          <label>Модель <input type="text" id="gem-model" placeholder="gemini-3.5-flash-lite" /></label>
+        </div>
+
+        <button type="button" id="btn-test">Проверить соединение</button>
+        <div id="test-result" class="result hidden"></div>
+      </section>
+
+      <section>
+        <h2>Показ перевода</h2>
+        <label>Режим по умолчанию
+          <select id="display-mode">
+            <option value="replace">Заменять английский текст русским</option>
+            <option value="bilingual">Двуязычный: перевод под оригиналом</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="enabled" /> Расширение включено</label>
+      </section>
+
+      <section>
+        <h2>Кэш</h2>
+        <p class="note">Переводы одинаковых фраз (меню, футеры, кнопки) кэшируются в памяти background-процесса и не запрашиваются заново при переходе между страницами.</p>
+        <button type="button" id="btn-clear-cache">Очистить кэш переводов</button>
+        <div id="cache-result" class="result hidden"></div>
+      </section>
+
+      <section>
+        <h2>Как пользоваться</h2>
+        <ul>
+          <li><b>Alt+T</b> или кнопка в popup — перевести страницу / вернуть оригинал.</li>
+          <li>Выдели фрагмент → правый клик → <b>«Перевести выделение (Babel Fish)»</b>.</li>
+          <li>Код, скрипты, поля ввода и уже-русский текст не трогаются.</li>
+        </ul>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

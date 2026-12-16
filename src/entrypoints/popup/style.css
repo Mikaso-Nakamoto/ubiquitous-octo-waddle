@@ -1,0 +1,43 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 320px;
+  background: #0c0c0f;
+  color: #f2f2f2;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+.panel { padding: 14px; }
+.head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.logo { width: 32px; height: 32px; }
+.title { font-size: 15px; font-weight: 650; }
+.subtitle { color: #a7a7ad; font-size: 12px; }
+.page-title {
+  color: #c9c9cf; font-size: 12px; margin: 8px 0 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.mode-btn {
+  background: #1a1a20; color: #c9c9cf; border: 1px solid #2a2a33; border-radius: 8px;
+  padding: 7px 6px; cursor: pointer; font: inherit;
+}
+.mode-btn.active { border-color: #f5b942; color: #ffd97a; background: rgba(245,185,66,.10); }
+.primary {
+  width: 100%; background: #f5b942; color: #171203; border: none; border-radius: 9px;
+  padding: 10px; font: inherit; font-weight: 650; cursor: pointer; margin-bottom: 6px;
+}
+.primary:hover { background: #ffc95e; }
+.primary:disabled { opacity: .55; cursor: default; }
+.ghost {
+  width: 100%; background: transparent; color: #c9c9cf; border: 1px solid #2a2a33; border-radius: 9px;
+  padding: 8px; font: inherit; cursor: pointer;
+}
+.hint { color: #8b8b93; font-size: 11.5px; margin: 10px 0; }
+.status { display: flex; gap: 7px; align-items: center; color: #c9c9cf; min-height: 20px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #777; flex: none; }
+.dot.ok { background: #57d977; } .dot.busy { background: #f5b942; } .dot.err { background: #ff6b6b; }
+.progress-wrap { height: 4px; background: #23232b; border-radius: 4px; overflow: hidden; margin-top: 7px; }
+.progress-bar { height: 100%; width: 0%; background: #f5b942; transition: width .25s; }
+.hidden { display: none; }
+.foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; border-top: 1px solid #23232b; padding-top: 10px; }
+.provider { color: #a7a7ad; font-size: 12px; }
+.mini { background: none; border: none; color: #ffd97a; cursor: pointer; font: inherit; font-size: 12px; }

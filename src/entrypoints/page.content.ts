@@ -21,6 +21,10 @@ const SKIP_TAGS = new Set([
 const INTERACTIVE_CONTEXT_SELECTOR =
   'a, button, label, summary, [role="button"], [role="menuitem"], [role="tab"], [role="option"]';
 
+/** Кнопки и ссылки в bilingual получают перевод стэком снизу, а не замену и не плашку */
+const STACKED_CONTEXT_SELECTOR =
+  'a, button, [role="button"], [role="menuitem"], [role="tab"], [role="option"]';
+
 const CONTENT_CONTEXT_SELECTOR =
   'p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, figcaption, dd, dt';
 
@@ -275,15 +279,16 @@ function renderEntry(entry: TranslatedEntry): boolean {
     return true;
   }
 
-  // bilingual: плашка — только у контента. Кнопки, ссылки, подписи, меню и
-  // короткие служебные строки заменяем: плашке там негде жить, она наслаивается
-  // на соседние элементы и вываливается за рамки полей и кнопок.
+  // bilingual: у контента — плашка, у кнопок/ссылок — перевод стэком снизу
+  // мельче шрифтом, у подписей и коротких служебных строк — просто замена:
+  // плашке там негде жить, она наслаивается на соседние элементы.
   const parent = entry.node.parentElement;
   if (!parent) return true;
   const contentAncestor = parent.closest(CONTENT_CONTEXT_SELECTOR);
   const kind = translationRenderKind({
     parentTag: parent.tagName,
     contentTag: contentAncestor?.tagName ?? null,
+    inStackedContext: Boolean(parent.closest(STACKED_CONTEXT_SELECTOR)),
     inInteractiveContext: Boolean(parent.closest(INTERACTIVE_CONTEXT_SELECTOR)),
     textLength: entry.core.length,
   });
@@ -293,10 +298,29 @@ function renderEntry(entry: TranslatedEntry): boolean {
   }
 
   entry.node.data = entry.original;
-  const palette = paletteFor(parent);
   const span = document.createElement('span');
   span.dataset.bbTranslation = 'true';
   span.textContent = entry.translation;
+
+  if (kind === 'bilingual-stacked') {
+    // Без плашки и фона: просто вторая строка внутри кнопки/ссылки
+    span.style.cssText = [
+      'display:block',
+      'flex-basis:100%',
+      'width:100%',
+      'box-sizing:border-box',
+      'font-size:.8em',
+      'line-height:1.2',
+      'opacity:.75',
+      'white-space:normal',
+      'margin-top:1px',
+    ].join(';');
+    entry.node.parentNode?.insertBefore(span, entry.node.nextSibling);
+    entry.span = span;
+    return true;
+  }
+
+  const palette = paletteFor(parent);
   span.style.cssText =
     kind === 'bilingual-block'
       ? [

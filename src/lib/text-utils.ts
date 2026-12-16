@@ -6,12 +6,31 @@ function countMatches(text: string, re: RegExp): number {
 }
 
 /**
+ * Имена собственные, которые переводчик уродует, если текст — только они
+ * (кнопки языков программирования в футерах, бренды): Dart → «Дротик».
+ * Срабатывает только когда весь фрагмент — ровно этот термин.
+ */
+const PROTECTED_TERMS = new Set([
+  'c', 'c++', 'c#', 'f#', 'dart', 'go', 'haskell', 'java', 'javascript',
+  'typescript', 'kotlin', 'lua', 'php', 'python', 'r', 'ruby', 'rust',
+  'scala', 'swift', 'perl', 'sql', 'html', 'css', 'objective-c',
+  'github', 'gitlab', 'bitbucket', 'docker', 'kubernetes', 'linux',
+  'windows', 'macos', 'android', 'ios', 'codewars', 'zen', 'firefox',
+]);
+
+export function isProtectedTerm(raw: string): boolean {
+  const normalized = raw.trim().toLowerCase().replace(/[.!:]+$/, '');
+  return PROTECTED_TERMS.has(normalized);
+}
+
+/**
  * Стоит ли переводить этот текстовый узел.
  * Отсекаем: пустое, цифры/символы, URL и e-mail сами по себе, уже-русский текст,
  * одиночные буквы и чисто-технические строки вида `v1.2.3` / `EN`.
  */
 export function shouldTranslateText(raw: string): boolean {
   const text = raw.trim();
+  if (isProtectedTerm(text)) return false;
   if (text.length < 3) return false;
 
   const latin = countMatches(text, LATIN_RE);

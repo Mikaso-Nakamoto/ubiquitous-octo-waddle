@@ -1,11 +1,17 @@
-export type TranslationRenderKind = 'replace' | 'bilingual-block' | 'bilingual-inline';
+export type TranslationRenderKind =
+  | 'replace'
+  | 'bilingual-block'
+  | 'bilingual-inline'
+  | 'bilingual-stacked';
 
 export interface TranslationRenderInput {
   /** tagName непосредственного родителя текстового узла */
   parentTag: string;
   /** tagName ближайшего контентного предка (P, LI, H1..H6, BLOCKQUOTE, TD...) или null */
   contentTag: string | null;
-  /** Текст внутри ссылки, кнопки, label, пункта меню и подобного интерактива */
+  /** Текст внутри кнопки, ссылки, пункта меню — перевод стэком снизу, мельче */
+  inStackedContext: boolean;
+  /** Текст внутри label/summary — заменяем, чтобы не рушить форму */
   inInteractiveContext: boolean;
   /** Длина переводимого текста */
   textLength: number;
@@ -14,18 +20,15 @@ export interface TranslationRenderInput {
 /**
  * Как именно показать перевод в bilingual-режиме.
  *
- * Плашка рядом с оригиналом хороша только у настоящего контента: абзацев,
- * заголовков, пунктов списка. У служебных строк (кнопки, ссылки, подписи
- * полей, меню, статусы у инпутов) плашке физически негде жить: родители с
- * фиксированной высотой, флекс-строки и nowrap — перевод начинает
- * наслаиваться на соседние элементы и вываливаться за рамки. Такие места
- * в bilingual-режиме просто заменяем, как в обычном режиме.
- *
- * - `replace` — интерактив и короткие служебные строки вне контентных тегов
- * - `bilingual-inline` — короткий контент: перевод следом за оригиналом
+ * - `bilingual-stacked` — кнопки и ссылки: оригинал, под ним перевод
+ *   мельче шрифтом (отдельной строкой внутри того же элемента)
  * - `bilingual-block` — длинный контент: плашка под оригиналом
+ * - `bilingual-inline` — короткий контент: перевод следом за оригиналом
+ * - `replace` — подписи полей и короткие служебные строки вне контентных
+ *   тегов: плашке там негде жить, она наслаивается на соседние элементы
  */
 export function translationRenderKind(input: TranslationRenderInput): TranslationRenderKind {
+  if (input.inStackedContext) return 'bilingual-stacked';
   if (input.inInteractiveContext) return 'replace';
   if (input.contentTag) {
     return input.textLength < 60 ? 'bilingual-inline' : 'bilingual-block';

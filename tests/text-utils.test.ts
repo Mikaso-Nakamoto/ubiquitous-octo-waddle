@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hashText, shouldTranslateText, splitPreservingWhitespace } from '../src/lib/text-utils';
+import { hashText, isProtectedTerm, shouldTranslateText, splitPreservingWhitespace } from '../src/lib/text-utils';
 
 describe('shouldTranslateText', () => {
   it('принимает обычный английский текст', () => {
@@ -12,6 +12,15 @@ describe('shouldTranslateText', () => {
     expect(shouldTranslateText('https://example.com/docs')).toBe(false);
     expect(shouldTranslateText('OK')).toBe(false);
     expect(shouldTranslateText('  ')).toBe(false);
+  });
+  it('не переводит имена собственные целиком: Dart — не «Дротик»', () => {
+    expect(isProtectedTerm('Dart')).toBe(true);
+    expect(isProtectedTerm('Haskell')).toBe(true);
+    expect(isProtectedTerm('GitHub')).toBe(true);
+    expect(shouldTranslateText('Dart')).toBe(false);
+    expect(shouldTranslateText('Java')).toBe(false);
+    // Но предложение с этим словом — обычный текст
+    expect(shouldTranslateText('Learn Dart step by step with examples')).toBe(true);
   });
   it('не трогает смешанный текст, где русского больше', () => {
     expect(shouldTranslateText('Привет, hello world, это уже переведено')).toBe(false);

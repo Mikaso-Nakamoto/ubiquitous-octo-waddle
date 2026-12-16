@@ -12,7 +12,7 @@ export default defineConfig({
       short_name: 'Babel Boson',
       description:
         'Перевод веб-страниц с английского на русский: бесплатный Google Translate, локальный LM Studio, OpenAI-совместимые API и Gemini. Firefox MV3 (Zen, LibreWolf, Firefox).',
-      version: '0.1.2',
+      version: '0.1.3',
       icons: {
         16: 'icon/16.png',
         32: 'icon/32.png',
@@ -21,8 +21,8 @@ export default defineConfig({
         128: 'icon/128.png',
       },
       permissions: isFirefox
-        ? ['storage', 'contextMenus', 'webRequest', 'webRequestBlocking']
-        : ['storage', 'contextMenus'],
+        ? ['storage', 'contextMenus', 'scripting', 'webRequest', 'webRequestBlocking']
+        : ['storage', 'contextMenus', 'scripting'],
       host_permissions: [
         'https://translate.googleapis.com/*',
         'https://generativelanguage.googleapis.com/*',

@@ -6,6 +6,7 @@ import {
   type RgbColor,
 } from '../lib/adaptive-color';
 import { translationRenderKind } from '../lib/bilingual-layout';
+import { buildTranslatedFragment, serializeBlock } from '../lib/block-text';
 import { planBatches } from '../lib/chunk-planner';
 import { loadSettings } from '../lib/storage';
 import { shouldTranslateText, splitPreservingWhitespace } from '../lib/text-utils';
@@ -30,7 +31,7 @@ interface BaseEntry {
   core: string;
   suffix: string;
   translation: string | null;
-  span: HTMLSpanElement | null;
+  span: HTMLElement | null;
 }
 
 interface TextEntry extends BaseEntry {
@@ -45,7 +46,16 @@ interface AttributeEntry extends BaseEntry {
   attr: 'placeholder' | 'value';
 }
 
-type TranslatedEntry = TextEntry | AttributeEntry;
+/** Целый блок (абзац/заголовок/пункт) с inline-разметкой: переводится одним фрагментом */
+interface BlockEntry extends BaseEntry {
+  kind: 'block';
+  element: Element;
+  originalHTML: string;
+  /** Маркеры перевода не сохранились — блок переведён по узлам, повторно не трогаем */
+  groupDisabled?: boolean;
+}
+
+type TranslatedEntry = TextEntry | AttributeEntry | BlockEntry;
 
 let status: PageStatus = {
   state: 'idle',
@@ -122,7 +132,7 @@ function collectTextNodes(): Text[] {
       const parent = textNode.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-      if (parent.closest('script, style, noscript, textarea, code, pre, svg, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation]')) {
+      if (parent.closest('script, style, noscript, textarea, code, pre, svg, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation], [data-bb-group-root]')) {
         return NodeFilter.FILTER_REJECT;
       }
       if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
@@ -175,10 +185,47 @@ function collectAttributeEntries(): AttributeEntry[] {
   return result;
 }
 
+const BLOCK_CANDIDATE_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, dd, dt, div';
+
+/**
+ * Блоки, которые надо переводить целиком: в них есть inline-разметка (ссылки,
+ * выделения), разрезающая одно предложение на несколько текстовых узлов.
+ */
+function collectBlockEntries(): BlockEntry[] {
+  if (!document.body) return [];
+  const result: BlockEntry[] = [];
+  for (const el of document.querySelectorAll(BLOCK_CANDIDATE_SELECTOR)) {
+    if (el.closest('script, style, noscript, svg, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation]')) continue;
+    if (el.closest(INTERACTIVE_CONTEXT_SELECTOR)) continue;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    if (el.getClientRects().length === 0) continue;
+
+    if (el.querySelector('button, input, select, textarea, img, svg, video, canvas')) continue;
+    const serialized = serializeBlock(el);
+    if (!serialized) continue;
+    if (serialized.text.length > 1800) continue; // слишком большой блок — честнее по узлам
+    if (!shouldTranslateText(serialized.plainText)) continue;
+
+    result.push({
+      kind: 'block',
+      element: el,
+      originalHTML: el.innerHTML,
+      original: el.innerHTML,
+      prefix: '',
+      core: serialized.text,
+      suffix: '',
+      translation: null,
+      span: null,
+    });
+  }
+  return result;
+}
+
 /* ---------- Отрисовка: replace / bilingual, живая смена режима ---------- */
 
-function renderEntry(entry: TranslatedEntry): void {
-  if (entry.translation === null) return;
+function renderEntry(entry: TranslatedEntry): boolean {
+  if (entry.translation === null) return false;
   entry.span?.remove();
   entry.span = null;
 
@@ -187,21 +234,52 @@ function renderEntry(entry: TranslatedEntry): void {
     if (entry.element.isConnected) {
       entry.element.setAttribute(entry.attr, entry.prefix + entry.translation + entry.suffix);
     }
-    return;
+    return true;
   }
 
-  if (!entry.node.isConnected) return;
+  if (entry.kind === 'block') {
+    if (entry.groupDisabled) return true;
+    if (!entry.element.isConnected) return true;
+
+    if (activeMode === 'bilingual') {
+      // Оригинал возвращаем как был (если до этого стояла замена), перевод — целым блоком ниже
+      entry.element.innerHTML = entry.originalHTML;
+      const built = buildTranslatedFragment(entry.element.cloneNode(true) as Element, entry.translation);
+      if (!built) return false;
+      const sibling = entry.element.cloneNode(false) as Element;
+      sibling.removeAttribute('id');
+      sibling.setAttribute('data-bb-translation', 'true');
+      sibling.append(...Array.from(built.childNodes));
+      const palette = paletteFor(entry.element);
+      sibling.setAttribute(
+        'style',
+        `${sibling.getAttribute('style') ?? ''};display:block;width:fit-content;max-width:100%;box-sizing:border-box;margin-top:4px;padding:3px 8px;border-radius:5px;background:${palette.background};color:${palette.color};font-size:.95em;line-height:1.45;`,
+      );
+      entry.element.parentNode?.insertBefore(sibling, entry.element.nextSibling);
+      entry.span = sibling as HTMLElement;
+      return true;
+    }
+
+    const template = entry.element.cloneNode(false) as Element;
+    template.innerHTML = entry.originalHTML;
+    const built = buildTranslatedFragment(template, entry.translation);
+    if (!built) return false;
+    entry.element.replaceChildren(...Array.from(built.childNodes));
+    return true;
+  }
+
+  if (!entry.node.isConnected) return true;
 
   if (activeMode === 'replace') {
     entry.node.data = entry.prefix + entry.translation + entry.suffix;
-    return;
+    return true;
   }
 
   // bilingual: плашка — только у контента. Кнопки, ссылки, подписи, меню и
   // короткие служебные строки заменяем: плашке там негде жить, она наслаивается
   // на соседние элементы и вываливается за рамки полей и кнопок.
   const parent = entry.node.parentElement;
-  if (!parent) return;
+  if (!parent) return true;
   const contentAncestor = parent.closest(CONTENT_CONTEXT_SELECTOR);
   const kind = translationRenderKind({
     parentTag: parent.tagName,
@@ -211,7 +289,7 @@ function renderEntry(entry: TranslatedEntry): void {
   });
   if (kind === 'replace') {
     entry.node.data = entry.prefix + entry.translation + entry.suffix;
-    return;
+    return true;
   }
 
   entry.node.data = entry.original;
@@ -248,6 +326,7 @@ function renderEntry(entry: TranslatedEntry): void {
         ].join(';');
   entry.node.parentNode?.insertBefore(span, entry.node.nextSibling);
   entry.span = span;
+  return true;
 }
 
 /** Перерисовать всё уже переведённое в текущем режиме — без единого сетевого запроса */
@@ -268,6 +347,8 @@ function restorePage(): void {
     entry.span = null;
     if (entry.kind === 'attr') {
       if (entry.element.isConnected) entry.element.setAttribute(entry.attr, entry.original);
+    } else if (entry.kind === 'block') {
+      if (entry.element.isConnected) entry.element.innerHTML = entry.originalHTML;
     } else if (entry.node.isConnected) {
       entry.node.data = entry.original;
     }
@@ -295,6 +376,68 @@ function setMode(mode: DisplayMode): void {
   }
   renderAllEntries();
   if (status.state === 'done') status = { ...status, message: doneMessage() };
+}
+
+/** Поузловой фолбэк для блоков, у которых переводчик потерял inline-маркеры */
+function collectFallbackTextEntries(group: BlockEntry): TextEntry[] {
+  const result: TextEntry[] = [];
+  const walker = document.createTreeWalker(group.element, NodeFilter.SHOW_TEXT, {
+    acceptNode(node: Node): number {
+      const textNode = node as Text;
+      const parent = textNode.parentElement;
+      if (!parent) return NodeFilter.FILTER_REJECT;
+      if (parent.closest('script, style, noscript, code, pre, svg, [data-bb-translation]')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (!shouldTranslateText(textNode.data)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  let current: Node | null;
+  while ((current = walker.nextNode()) !== null) {
+    const node = current as Text;
+    const { prefix, core, suffix } = splitPreservingWhitespace(node.data);
+    result.push({ kind: 'text', node, original: node.data, prefix, core, suffix, translation: null, span: null });
+  }
+  return result;
+}
+
+async function translateFallbackGroups(
+  groups: BlockEntry[],
+  settings: Awaited<ReturnType<typeof loadSettings>>,
+  myToken: number,
+): Promise<void> {
+  const fallbackEntries: TextEntry[] = [];
+  for (const group of groups) {
+    group.groupDisabled = true;
+    fallbackEntries.push(...collectFallbackTextEntries(group));
+  }
+  if (fallbackEntries.length === 0) return;
+  entries.push(...fallbackEntries);
+  status.total += Math.max(0, fallbackEntries.length - groups.length);
+
+  const items = fallbackEntries.map((entry, id) => ({ id, text: entry.core }));
+  for (const batch of planBatches(items)) {
+    if (myToken !== runToken) return;
+    const res = (await browser.runtime.sendMessage({
+      type: 'TRANSLATE_BATCH',
+      items: batch,
+      pageTitle: document.title,
+      siteHost: location.host,
+      settings,
+    })) as TranslateBatchResponse;
+    if (!res.ok) return; // оригинал блока уже на месте — просто останется английским
+    if (myToken !== runToken) return;
+    for (const item of batch) {
+      const translated = res.translations[item.id];
+      if (!translated) continue;
+      const entry = fallbackEntries[item.id];
+      entry.translation = translated;
+      renderEntry(entry);
+      status.translated++;
+    }
+    status.message = `Перевожу: ${status.translated} / ${status.total}`;
+  }
 }
 
 async function translatePage(modeOverride?: DisplayMode): Promise<void> {
@@ -326,9 +469,13 @@ async function translatePage(modeOverride?: DisplayMode): Promise<void> {
   };
   paletteCache.clear();
 
+  const blockEntries = collectBlockEntries();
+  // Узлы внутри сгруппированных блоков не переводим по отдельности
+  for (const b of blockEntries) b.element.setAttribute('data-bb-group-root', '');
   const nodes = collectTextNodes();
+  for (const b of blockEntries) b.element.removeAttribute('data-bb-group-root');
   const attributeEntries = collectAttributeEntries();
-  if (nodes.length === 0 && attributeEntries.length === 0) {
+  if (nodes.length === 0 && attributeEntries.length === 0 && blockEntries.length === 0) {
     status = { ...status, state: 'error', message: 'Не нашёл английского текста на этой странице' };
     return;
   }
@@ -337,12 +484,13 @@ async function translatePage(modeOverride?: DisplayMode): Promise<void> {
     const { prefix, core, suffix } = splitPreservingWhitespace(node.data);
     return { kind: 'text', node, original: node.data, prefix, core, suffix, translation: null, span: null };
   });
-  entries = [...textEntries, ...attributeEntries];
+  entries = [...blockEntries, ...textEntries, ...attributeEntries];
   const items = entries.map((entry, id) => ({ id, text: entry.core }));
 
   status = { ...status, state: 'translating', total: items.length, message: `Перевожу: 0 / ${items.length}` };
 
   const batches = planBatches(items);
+  const failedBlocks: BlockEntry[] = [];
   try {
     for (const batch of batches) {
       if (myToken !== runToken) break;
@@ -363,10 +511,17 @@ async function translatePage(modeOverride?: DisplayMode): Promise<void> {
         const entry = entries[item.id];
         if (!entry) continue;
         entry.translation = translated;
-        renderEntry(entry); // рисует в activeMode — режим можно переключать прямо на лету
+        const rendered = renderEntry(entry); // рисует в activeMode — режим можно переключать прямо на лету
+        if (!rendered && entry.kind === 'block') {
+          failedBlocks.push(entry); // переводчик съел маркеры — уйдём в поузловой фолбэк
+          continue;
+        }
         status.translated++;
       }
       status.message = `Перевожу: ${status.translated} / ${status.total}`;
+    }
+    if (failedBlocks.length > 0 && myToken === runToken) {
+      await translateFallbackGroups(failedBlocks, settings, myToken);
     }
     if (myToken === runToken) {
       status = { ...status, state: 'done', message: doneMessage() };
@@ -461,6 +616,11 @@ export default defineContentScript({
   matches: ['*://*/*'],
   runAt: 'document_idle',
   main() {
+    // Программный инжект из popup не должен вешать второй комплект слушателей
+    const guard = window as unknown as { __babelBosonContentLoaded?: boolean };
+    if (guard.__babelBosonContentLoaded) return;
+    guard.__babelBosonContentLoaded = true;
+
     document.addEventListener('keydown', (e) => {
       if (e.altKey && (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'е')) {
         e.preventDefault();
@@ -469,28 +629,30 @@ export default defineContentScript({
       }
     });
 
-    browser.runtime.onMessage.addListener((message: unknown): Promise<PageStatus> | PageStatus | undefined => {
+    // Firefox для runtime.onMessage принимает только Promise в качестве ответа —
+    // обычный объект игнорируется, и popup думает, что вкладка не отвечает
+    browser.runtime.onMessage.addListener((message: unknown): Promise<PageStatus> | undefined => {
       const req = message as ContentRequest | undefined;
       if (!req || typeof req.type !== 'string') return undefined;
       switch (req.type) {
         case 'CONTENT_TRANSLATE_PAGE':
           void translatePage();
-          return currentStatus();
+          return Promise.resolve(currentStatus());
         case 'CONTENT_SET_MODE':
           setMode(req.mode);
-          return currentStatus();
+          return Promise.resolve(currentStatus());
         case 'CONTENT_RESTORE_PAGE':
           restorePage();
-          return { ...status };
+          return Promise.resolve(currentStatus());
         case 'CONTENT_TOGGLE_PAGE':
           if (status.state === 'done' || entries.length > 0) restorePage();
           else void translatePage();
-          return currentStatus();
+          return Promise.resolve(currentStatus());
         case 'CONTENT_GET_STATUS':
-          return currentStatus();
+          return Promise.resolve(currentStatus());
         case 'SHOW_SELECTION_TRANSLATION':
           showSelectionCard(req.original, req.translation);
-          return currentStatus();
+          return Promise.resolve(currentStatus());
         default:
           return undefined;
       }

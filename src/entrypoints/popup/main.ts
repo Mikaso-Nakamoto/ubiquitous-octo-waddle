@@ -9,14 +9,53 @@ function $<T extends HTMLElement>(id: string): T {
 }
 
 async function getActiveTabId(): Promise<number | null> {
-  const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-  return tabs[0]?.id ?? null;
+  // lastFocusedWindow надёжнее currentWindow для popup в Zen/Firefox
+  for (const query of [
+    { active: true, lastFocusedWindow: true },
+    { active: true, currentWindow: true },
+  ] as const) {
+    try {
+      const tabs = await browser.tabs.query(query);
+      const tab = tabs.find((t) => typeof t.id === 'number' && /^https?:/.test(t.url ?? ''));
+      if (tab?.id !== undefined) return tab.id;
+    } catch {
+      /* пробуем следующий вариант */
+    }
+  }
+  return null;
+}
+
+/** Вкладка открыта до установки/перезагрузки расширения — инжектим скрипт сами */
+async function injectContentScript(tabId: number): Promise<boolean> {
+  try {
+    const scripting = (browser as unknown as {
+      scripting?: {
+        executeScript: (args: { target: { tabId: number }; files: string[] }) => Promise<unknown>;
+      };
+    }).scripting;
+    if (!scripting) return false;
+    await scripting.executeScript({ target: { tabId }, files: ['content-scripts/page.js'] });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function sendToTab<T>(tabId: number, req: ContentRequest): Promise<T | null> {
   try {
-    return (await browser.tabs.sendMessage(tabId, req)) as T;
+    const res = (await browser.tabs.sendMessage(tabId, req)) as T | undefined;
+    if (res !== undefined && res !== null) return res;
+    throw new Error('empty response');
   } catch {
+    // Нет слушателя на странице — пробуем инжект и повторяем один раз
+    if (await injectContentScript(tabId)) {
+      try {
+        const res = (await browser.tabs.sendMessage(tabId, req)) as T | undefined;
+        return res ?? null;
+      } catch {
+        return null;
+      }
+    }
     return null;
   }
 }
@@ -60,11 +99,15 @@ async function initPopup(): Promise<void> {
 
   const paintStatus = (st: PageStatus | null) => {
     if (!st) {
-      statusText.textContent = 'На этой вкладке расширение не работает (about:, расширения и т.п.)';
+      statusText.textContent =
+        tabId === null
+          ? 'Открой обычную веб-страницу — на служебных вкладках (about:) расширение не работает'
+          : 'Скрипт не отвечает на этой вкладке. Обнови страницу (F5) после перезагрузки расширения';
       statusDot.className = 'dot err';
       btnTranslate.disabled = true;
       return;
     }
+    btnTranslate.disabled = false;
     pageTitle.textContent = st.title || st.url;
     statusText.textContent = st.message;
     statusDot.className =

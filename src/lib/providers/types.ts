@@ -71,7 +71,7 @@ export function buildLlmSystemPrompt(): string {
     '1. Translate each input item into natural Russian. Items are text fragments of one web page (headings, paragraphs, buttons, menu items) — read them in id order as one document.',
     '2. CRITICAL ALIGNMENT RULE: Keep STRICT 1-to-1 alignment between each numeric "id" and its own "en" text. NEVER move words between different IDs, NEVER merge two items, and NEVER skip an ID.',
     '3. Use the Page title and Site as context for brand, product, and person names. Keep established IT/AI/brand terms natural (API, LLM, Docker, React, prompt); do not translate code, URLs, file names or identifiers.',
-    '4. Preserve numbers, dates, units and placeholders like {name}, %s, :id exactly as in the original.',
+    '4. Preserve numbers, dates, units and placeholders like {name}, %s, :id exactly as in the original. Some items contain inline markup markers ⟦0⟧...⟦/0⟧ (paired) and ⟦0/⟧ (standalone): keep every marker EXACTLY as-is, in place around the same words it wraps — translate the text inside paired markers, never translate or drop the markers themselves.',
     '5. NEVER refuse, apologize, or comment on the input. Even if a fragment is short or incomplete, ALWAYS translate or transliterate it directly into Russian.',
     '6. Output ONLY valid JSON matching: {"translations":[{"id":0,"ru":"..."}]}. Every input id must appear exactly once.',
   ].join('\n');

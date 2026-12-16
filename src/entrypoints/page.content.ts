@@ -56,6 +56,8 @@ interface BlockEntry extends BaseEntry {
   element: Element;
   originalHTML: string;
   originalStyle: string | null;
+  /** Временная обёртка вокруг «сиротской» inline-цепочки в контейнере; при откате разворачивается */
+  runWrapper?: boolean;
   /** Маркеры перевода не сохранились — блок переведён по узлам, повторно не трогаем */
   groupDisabled?: boolean;
 }
@@ -255,6 +257,102 @@ function collectBlockEntries(): BlockEntry[] {
       span: null,
     });
   }
+  result.push(...collectInlineRunEntries(new Set(result.map((e) => e.element))));
+  return result;
+}
+
+const RUN_CONTAINER_SELECTOR = 'div, section, article, main, li, td, th, blockquote, figure, figcaption, dd, dt';
+const RUN_BLOCK_TAGS = new Set([
+  'P', 'DIV', 'UL', 'OL', 'LI', 'DL', 'TABLE', 'THEAD', 'TBODY', 'TR', 'SECTION',
+  'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'FORM', 'FIELDSET', 'FIGURE',
+  'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE', 'HR',
+]);
+const RUN_STOP_TAGS = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'SVG', 'VIDEO', 'CANVAS', 'IFRAME']);
+
+/**
+ * «Сиротские» inline-цепочки: текст со ссылками, лежащий прямо в контейнере
+ * без собственного абзаца (типичный финал абзаца у CMS: `</p>` закрылся, а
+ * продолжение со ссылками осталось в div). Без группировки такие места опять
+ * распадаются на рваные поузловые переводы.
+ */
+function collectInlineRunEntries(realBlockRoots: Set<Element>): BlockEntry[] {
+  if (!document.body) return [];
+  const result: BlockEntry[] = [];
+
+  for (const container of document.querySelectorAll(RUN_CONTAINER_SELECTOR)) {
+    if (realBlockRoots.has(container)) continue;
+    if (container.closest('script, style, noscript, svg, header, nav, [contenteditable="true"], [translate="no"], .notranslate, #babel-boson-selection-card, [data-bb-translation]')) continue;
+    if (container.closest(STACKED_CONTEXT_SELECTOR)) continue;
+    const containerStyle = window.getComputedStyle(container);
+    if (containerStyle.display === 'none' || containerStyle.visibility === 'hidden') continue;
+    // Во flex/grid-контейнерах обёртка поменяет состав flex-элементов — там не проза
+    if (/flex|grid/.test(containerStyle.display)) continue;
+    if (container.getClientRects().length === 0) continue;
+
+    // Режем прямых детей на цепочки: inline идёт в цепочку, блочный элемент её рвёт
+    let run: Node[] = [];
+    const flush = (): void => {
+      const nodes = run;
+      run = [];
+      if (nodes.length < 3) return;
+      // Нужен настоящий «свободный» текст, а не просто ряд ссылок-меню
+      const looseText = nodes
+        .filter((n) => n.nodeType === 3)
+        .map((n) => (n as Text).data.trim())
+        .join(' ');
+      if (looseText.length < 25) return;
+
+      const probe = document.createElement('span');
+      for (const n of nodes) probe.appendChild(n.cloneNode(true));
+      const serialized = serializeBlock(probe);
+      if (!serialized) return;
+      if (serialized.pairedCount === 0) return;
+      if (serialized.text.length > 1800) return;
+      if (!shouldTranslateText(serialized.plainText)) return;
+
+      // Квалифицировалась — заворачиваем живые узлы во временную обёртку-блок
+      const wrapper = document.createElement('span');
+      wrapper.dataset.bbGroupWrap = 'true';
+      nodes[0].parentNode?.insertBefore(wrapper, nodes[0]);
+      for (const n of nodes) wrapper.appendChild(n);
+      result.push({
+        kind: 'block',
+        element: wrapper,
+        originalHTML: wrapper.innerHTML,
+        originalStyle: null,
+        original: wrapper.innerHTML,
+        prefix: '',
+        core: serialized.text,
+        suffix: '',
+        translation: null,
+        span: null,
+        runWrapper: true,
+      });
+    };
+
+    for (const child of Array.from(container.childNodes)) {
+      if (child.nodeType === 3) {
+        run.push(child);
+        continue;
+      }
+      if (child.nodeType !== 1) {
+        flush();
+        continue;
+      }
+      const el = child as Element;
+      if (RUN_STOP_TAGS.has(el.tagName) || RUN_BLOCK_TAGS.has(el.tagName)) {
+        flush();
+        continue;
+      }
+      const display = window.getComputedStyle(el).display;
+      if (/^(block|flex|grid|table|list-item)/.test(display)) {
+        flush();
+        continue;
+      }
+      run.push(child);
+    }
+    flush();
+  }
   return result;
 }
 
@@ -451,9 +549,16 @@ function restorePage(): void {
       if (entry.element.isConnected) entry.element.setAttribute(entry.attr, entry.original);
     } else if (entry.kind === 'block') {
       if (entry.element.isConnected) {
-        entry.element.innerHTML = entry.originalHTML;
-        if (entry.originalStyle === null) entry.element.removeAttribute('style');
-        else entry.element.setAttribute('style', entry.originalStyle);
+        if (entry.runWrapper) {
+          // Временная обёртка вокруг inline-цепочки: вернуть узлы как были, без неё
+          const temp = document.createElement('span');
+          temp.innerHTML = entry.originalHTML;
+          entry.element.replaceWith(...Array.from(temp.childNodes));
+        } else {
+          entry.element.innerHTML = entry.originalHTML;
+          if (entry.originalStyle === null) entry.element.removeAttribute('style');
+          else entry.element.setAttribute('style', entry.originalStyle);
+        }
       }
     } else if (entry.node.isConnected) {
       entry.node.data = entry.original;

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildMarkedBatch, extractGtxText, parseMarkedBatch } from '../src/lib/providers/google-translate';
+import {
+  buildMarkedBatch,
+  containsBlockMarkers,
+  extractGtxText,
+  parseMarkedBatch,
+  rebuildMarkedTranslation,
+} from '../src/lib/providers/google-translate';
 
 const items = [
   { id: 10, text: 'Hello world' },
@@ -18,6 +24,21 @@ describe('gtx marked batch', () => {
   });
   it('возвращает null, если маркеры потерялись', () => {
     expect(parseMarkedBatch('Просто перевод без маркеров', items)).toBeNull();
+  });
+  it('rebuildMarkedTranslation собирает блок с маркерами по конструкции', () => {
+    const original = 'For more information, please review our ⟦0⟧privacy policy⟦/0⟧ and ⟦1⟧terms⟦/1⟧.';
+    expect(containsBlockMarkers(original)).toBe(true);
+    expect(containsBlockMarkers('Plain text without markers')).toBe(false);
+    const rebuilt = rebuildMarkedTranslation(original, [
+      'Подробности смотрите в нашей',
+      'политике конфиденциальности',
+      'и',
+      'условиях',
+      '.',
+    ]);
+    expect(rebuilt).toBe(
+      'Подробности смотрите в нашей ⟦0⟧политике конфиденциальности⟦/0⟧ и ⟦1⟧условиях⟦/1⟧.',
+    );
   });
   it('extractGtxText склеивает сегменты ответа gtx', () => {
     expect(extractGtxText([[['Привет', 'Hello'], [' мир', ' world']]])).toBe('Привет мир');

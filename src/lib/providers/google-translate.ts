@@ -103,14 +103,93 @@ export function parseMarkedBatch(
   return result;
 }
 
+/* ---------- Блоки с inline-маркерами: Google их не должен видеть ---------- */
+
+const BLOCK_TOKEN_RE = /⟦\s*\d+\s*\/\s*⟧|⟦\s*\/\s*\d+\s*⟧|⟦\s*\d+\s*⟧/;
+
+export function containsBlockMarkers(text: string): boolean {
+  return BLOCK_TOKEN_RE.test(text);
+}
+
+type BlockSegment = { type: 'token'; value: string } | { type: 'text'; value: string };
+
+export function splitBlockSegments(text: string): BlockSegment[] {
+  const segments: BlockSegment[] = [];
+  const re = new RegExp(BLOCK_TOKEN_RE.source, 'g');
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) segments.push({ type: 'text', value: text.slice(last, m.index) });
+    segments.push({ type: 'token', value: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) segments.push({ type: 'text', value: text.slice(last) });
+  return segments;
+}
+
+/** Собирает перевод блока обратно: маркеры — по конструкции, куски — из переводов по порядку */
+export function rebuildMarkedTranslation(original: string, chunkTranslations: string[]): string {
+  const segments = splitBlockSegments(original);
+  let chunkIndex = 0;
+  return segments
+    .map((seg) => {
+      if (seg.type === 'token') return seg.value;
+      const core = seg.value.trim();
+      if (!core) return seg.value;
+      const translated = chunkTranslations[chunkIndex++] ?? core;
+      const prefix = /^\s*/.exec(seg.value)?.[0] ?? '';
+      const suffix = /\s*$/.exec(seg.value)?.[0] ?? '';
+      return prefix + translated.trim() + suffix;
+    })
+    .join('');
+}
+
 export class GoogleTranslateProvider implements TranslationProvider {
   readonly id = 'google';
+
+  /** Блок с маркерами: режем на куски, переводим куски, маркеры возвращаем сами */
+  private async translateMarkedItem(
+    item: { id: number; text: string },
+    input: TranslationBatchInput,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const segments = splitBlockSegments(item.text);
+    const chunks = segments
+      .filter((s): s is Extract<BlockSegment, { type: 'text' }> => s.type === 'text')
+      .map((s) => s.value.trim())
+      .filter((v) => v.length > 0);
+    if (chunks.length === 0) return item.text;
+
+    const subItems = chunks.map((text, id) => ({ id, text }));
+    const out = await this.translateBatch({ ...input, items: subItems }, signal);
+    const translations = chunks.map((chunk, i) => out.translations[i] ?? chunk);
+    return rebuildMarkedTranslation(item.text, translations);
+  }
 
   async translateBatch(
     input: TranslationBatchInput,
     signal: AbortSignal,
   ): Promise<TranslationBatchOutput> {
     if (input.items.length === 0) return { translations: {} };
+
+    // Блочные фрагменты с inline-маркерами обрабатываем отдельно: Google
+    // маркеры ⟦⟧ при переводе теряет, а без них блок не собрать обратно
+    if (input.items.some((item) => containsBlockMarkers(item.text))) {
+      const translations: Record<number, string> = {};
+      const plainItems: typeof input.items = [];
+      for (const item of input.items) {
+        if (containsBlockMarkers(item.text)) {
+          translations[item.id] = await this.translateMarkedItem(item, input, signal);
+        } else {
+          plainItems.push(item);
+        }
+      }
+      if (plainItems.length > 0) {
+        const out = await this.translateBatch({ ...input, items: plainItems }, signal);
+        Object.assign(translations, out.translations);
+      }
+      return { translations };
+    }
 
     const joined = buildMarkedBatch(input.items);
     const raw = await fetchGoogleRaw(joined, signal, 'auto', 'ru');

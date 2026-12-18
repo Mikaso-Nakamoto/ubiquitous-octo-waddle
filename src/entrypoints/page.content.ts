@@ -7,7 +7,7 @@ import {
 } from '../lib/adaptive-color';
 import { blockBilingualPlacement, stackedPlacement, translationRenderKind } from '../lib/bilingual-layout';
 import { buildTranslatedFragment, serializeBlock } from '../lib/block-text';
-import { planBatches } from '../lib/chunk-planner';
+import { batchLimitsForProvider, planBatches } from '../lib/chunk-planner';
 import { loadSettings, subscribeSettings } from '../lib/storage';
 import { looksLikeEnglishText, shouldTranslateText, splitPreservingWhitespace } from '../lib/text-utils';
 import type { ContentRequest, PageStatus, TranslateBatchResponse } from '../types/messages';
@@ -720,7 +720,7 @@ async function scanAndTranslateNewContent(): Promise<void> {
     entries.push(...fresh);
     status.total += fresh.length;
 
-    const failedBlocks = await translateEntryList(fresh, settings, myToken);
+    const { failedBlocks } = await translateEntryList(fresh, settings, myToken);
     if (failedBlocks.length > 0 && myToken === runToken) {
       await translateFallbackGroups(failedBlocks, settings, myToken);
     }
@@ -796,7 +796,8 @@ async function translateFallbackGroups(
   status.total += Math.max(0, fallbackEntries.length - groups.length);
 
   const items = fallbackEntries.map((entry, id) => ({ id, text: entry.core }));
-  for (const batch of planBatches(items)) {
+  const limits = batchLimitsForProvider(settings.provider);
+  for (const batch of planBatches(items, limits.maxItems, limits.maxChars)) {
     if (myToken !== runToken) return;
     const res = (await browser.runtime.sendMessage({
       type: 'TRANSLATE_BATCH',
@@ -805,7 +806,7 @@ async function translateFallbackGroups(
       siteHost: location.host,
       settings,
     })) as TranslateBatchResponse;
-    if (!res.ok) return; // оригинал блока уже на месте — просто останется английским
+    if (!res.ok) continue; // оригинал блока уже на месте — просто останется английским
     if (myToken !== runToken) return;
     for (const item of batch) {
       const translated = res.translations[item.id];
@@ -819,42 +820,92 @@ async function translateFallbackGroups(
   }
 }
 
-/** Перевести список записей батчами; вернуть блоки, которым нужен поузловой фолбэк */
+interface EntryListResult {
+  /** Блоки, у которых переводчик съел inline-маркеры, — им нужен поузловой фолбэк */
+  failedBlocks: BlockEntry[];
+  /** Сколько уникальных фрагментов не удалось перевести (лимиты сети/API) */
+  failedCount: number;
+}
+
+/**
+ * Перевести список записей. Структура подачи:
+ * - одинаковые тексты на странице переводятся ОДИН раз (результат раздаётся всем копиям);
+ * - размер батча и параллелизм зависят от провайдера (Google — редко и по одному,
+ *   локальная LLM — мелко, облачные LLM — параллельно);
+ * - упавший батч не хоронит страницу: его фрагменты просто останутся английскими.
+ */
 async function translateEntryList(
   list: TranslatedEntry[],
   settings: Awaited<ReturnType<typeof loadSettings>>,
   myToken: number,
-): Promise<BlockEntry[]> {
-  const items = list.map((entry, id) => ({ id, text: entry.core }));
-  const failedBlocks: BlockEntry[] = [];
-  for (const batch of planBatches(items)) {
-    if (myToken !== runToken) break;
-    const res = (await browser.runtime.sendMessage({
-      type: 'TRANSLATE_BATCH',
-      items: batch,
-      pageTitle: document.title,
-      siteHost: location.host,
-      settings,
-    })) as TranslateBatchResponse;
-    if (!res.ok) throw new Error(res.error);
-    if (myToken !== runToken) break;
+): Promise<EntryListResult> {
+  const byText = new Map<string, TranslatedEntry[]>();
+  for (const entry of list) {
+    const group = byText.get(entry.core) ?? [];
+    group.push(entry);
+    byText.set(entry.core, group);
+  }
+  const uniqueTexts = Array.from(byText.keys());
+  const entriesById = Array.from(byText.values());
+  const items = uniqueTexts.map((text, id) => ({ id, text }));
 
+  const limits = batchLimitsForProvider(settings.provider);
+  const batches = planBatches(items, limits.maxItems, limits.maxChars);
+  const failedBlocks: BlockEntry[] = [];
+  let failedCount = 0;
+  let cursor = 0;
+
+  const runBatch = async (batch: Array<{ id: number; text: string }>): Promise<void> => {
+    let res: TranslateBatchResponse;
+    try {
+      res = (await browser.runtime.sendMessage({
+        type: 'TRANSLATE_BATCH',
+        items: batch,
+        pageTitle: document.title,
+        siteHost: location.host,
+        settings,
+      })) as TranslateBatchResponse;
+    } catch {
+      failedCount += batch.length;
+      return;
+    }
+    if (myToken !== runToken) return;
+    if (!res.ok) {
+      // Лимит провайдера — не ошибка страницы: остальное продолжаем переводить
+      failedCount += batch.length;
+      return;
+    }
     for (const item of batch) {
       const translated = res.translations[item.id];
-      if (!translated) continue;
-      const entry = list[item.id];
-      if (!entry) continue;
-      entry.translation = translated;
-      const rendered = renderEntry(entry); // рисует в activeMode — режим можно переключать прямо на лету
-      if (!rendered && entry.kind === 'block') {
-        failedBlocks.push(entry); // переводчик съел маркеры — уйдём в поузловой фолбэк
+      const group = entriesById[item.id];
+      if (!translated || !group) {
+        if (!translated) failedCount++;
         continue;
       }
-      status.translated++;
+      for (const entry of group) {
+        entry.translation = translated;
+        const rendered = renderEntry(entry); // рисует в activeMode — режим переключается на лету
+        if (!rendered && entry.kind === 'block') {
+          failedBlocks.push(entry);
+          continue;
+        }
+        status.translated++;
+      }
     }
     status.message = `Перевожу: ${status.translated} / ${status.total}`;
-  }
-  return failedBlocks;
+  };
+
+  const workerCount = Math.max(1, Math.min(limits.concurrency, batches.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < batches.length) {
+        if (myToken !== runToken) return;
+        const batch = batches[cursor++];
+        await runBatch(batch);
+      }
+    }),
+  );
+  return { failedBlocks, failedCount };
 }
 
 async function translatePage(modeOverride?: DisplayMode): Promise<void> {
@@ -910,12 +961,19 @@ async function translatePage(modeOverride?: DisplayMode): Promise<void> {
   status = { ...status, state: 'translating', total: items.length, message: `Перевожу: 0 / ${items.length}` };
 
   try {
-    const failedBlocks = await translateEntryList(entries, settings, myToken);
+    const { failedBlocks, failedCount } = await translateEntryList(entries, settings, myToken);
     if (failedBlocks.length > 0 && myToken === runToken) {
       await translateFallbackGroups(failedBlocks, settings, myToken);
     }
     if (myToken === runToken) {
-      status = { ...status, state: 'done', message: doneMessage() };
+      status = {
+        ...status,
+        state: 'done',
+        message:
+          failedCount > 0
+            ? `Переведено ${status.translated} из ${status.total}: часть фрагментов не отдала сеть (лимит запросов). Подожди минуту и нажми «Перевести» ещё раз — остаток подхватится из кэша мгновенно.`
+            : doneMessage(),
+      };
     }
   } catch (err) {
     if (myToken !== runToken) return;

@@ -12,8 +12,18 @@ function googleEndpoint(sourceLang: GtxLang, targetLang: GtxLang): string {
   return `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t`;
 }
 
-const MIN_INTERVAL_MS = 350;
+/*
+ * Планировщик запросов к бесплатному gtx. Раньше долбили каждые 350 мс, пока
+ * Google не вырубал нас 429-ой после пары страниц. Теперь:
+ * - все запросы идут строго по одному (глобальная очередь-мьютекс);
+ * - пауза между запросами адаптивная: старт 800 мс, при успехах медленно
+ *   снижается к 500 мс, при 429 — резко растёт (до 6 с) + общий cooldown,
+ *   во время которого все ждут, а не продолжают долбить.
+ */
 let lastRequestAt = 0;
+let minIntervalMs = 800;
+let cooldownUntil = 0;
+let requestChain: Promise<void> = Promise.resolve();
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -34,9 +44,35 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 async function paceRequest(signal: AbortSignal): Promise<void> {
-  const wait = MIN_INTERVAL_MS - (Date.now() - lastRequestAt);
+  const now = Date.now();
+  const wait = Math.max(lastRequestAt + minIntervalMs - now, cooldownUntil - now, 0);
   if (wait > 0) await sleep(wait, signal);
   lastRequestAt = Date.now();
+}
+
+function noteGoogleSuccess(): void {
+  minIntervalMs = Math.max(500, Math.floor(minIntervalMs * 0.92));
+}
+
+function noteGoogleRateLimit(attempt: number): void {
+  minIntervalMs = Math.min(6000, Math.ceil(minIntervalMs * 1.8) + 100);
+  const backoff = Math.min(30_000, 2000 * 2 ** (attempt - 1)) + Math.floor(Math.random() * 600);
+  cooldownUntil = Math.max(cooldownUntil, Date.now() + backoff);
+}
+
+/** Строгая очередь: следующий запрос к Google не начнётся, пока идёт предыдущий */
+async function withGoogleSlot<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void;
+  const previous = requestChain;
+  requestChain = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
 }
 
 export function extractGtxText(json: unknown): string {
@@ -54,27 +90,35 @@ async function fetchGoogleRaw(
   sourceLang: GtxLang = 'auto',
   targetLang: GtxLang = 'ru',
 ): Promise<string> {
-  const maxAttempts = 3;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    await paceRequest(signal);
-    const res = await fetch(googleEndpoint(sourceLang, targetLang), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: new URLSearchParams({ q: text }).toString(),
-      signal,
-    });
+  // Весь жизненный цикл запроса (включая паузы при 429) занимает слот очереди:
+  // пока один запрос остывает, остальные не усугубляют лимит.
+  return withGoogleSlot(async () => {
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      await paceRequest(signal);
+      const res = await fetch(googleEndpoint(sourceLang, targetLang), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: new URLSearchParams({ q: text }).toString(),
+        signal,
+      });
 
-    if (res.status === 429 || res.status === 503) {
-      if (attempt >= maxAttempts) {
-        throw new ProviderRateLimitError('Google Translate временно ограничил запросы (HTTP 429).');
+      if (res.status === 429 || res.status === 503) {
+        if (attempt >= maxAttempts) {
+          throw new ProviderRateLimitError(
+            'Google Translate временно ограничил запросы (HTTP 429). Сделайте паузу в минуту и попробуйте снова.',
+          );
+        }
+        noteGoogleRateLimit(attempt); // следующая попытка сама подождёт cooldown в paceRequest
+        continue;
       }
-      await sleep(1200 * attempt * attempt, signal);
-      continue;
+      if (!res.ok) throw new Error(`Google Translate HTTP ${res.status}`);
+      const translated = extractGtxText((await res.json()) as unknown);
+      noteGoogleSuccess();
+      return translated;
     }
-    if (!res.ok) throw new Error(`Google Translate HTTP ${res.status}`);
-    return extractGtxText((await res.json()) as unknown);
-  }
-  throw new ProviderRateLimitError('Google Translate не ответил после повторных попыток.');
+    throw new ProviderRateLimitError('Google Translate не ответил после повторных попыток.');
+  });
 }
 
 export function buildMarkedBatch(items: Array<{ id: number; text: string }>): string {

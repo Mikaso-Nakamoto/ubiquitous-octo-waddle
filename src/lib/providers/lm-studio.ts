@@ -57,7 +57,7 @@ export function isDedicatedMtModel(modelName: string): boolean {
 }
 
 const detectedModelCache = new Map<string, { model: string; fetchedAt: number }>();
-const MODEL_CACHE_TTL_MS = 8000;
+const MODEL_CACHE_TTL_MS = 60_000;
 
 export class LmStudioProvider implements TranslationProvider {
   readonly id = 'lmstudio';
@@ -132,6 +132,9 @@ export class LmStudioProvider implements TranslationProvider {
           body: JSON.stringify({
             model,
             temperature: 0.15,
+            // Батчи маленькие (см. batchLimitsForProvider) — такого запаса хватает,
+            // а модель не уходит в бесконечную генерацию
+            max_tokens: 2048,
             stream: false,
             messages,
             ...(withSchema

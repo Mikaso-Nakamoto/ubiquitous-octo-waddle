@@ -9,11 +9,48 @@ import type {
 } from '../types/messages';
 import type { ExtensionSettings } from '../types/settings';
 
-/** Кросс-страничный LRU-кэш: одинаковые пункты меню/футеры не переводятся по 100 раз */
-const translationCache = new Map<string, string>();
-const CACHE_MAX = 1000;
+/*
+ * Кросс-страничный кэш переводов, ПЕРСИСТЕНТНЫЙ (storage.local): раньше жил
+ * только в памяти background-процесса, поэтому каждая следующая страница того
+ * же сайта заново переводила те же меню, футеры и кнопки — и после пары
+ * страниц Google закономерно отдавал 429. Теперь повторные строки стоят
+ * ноль запросов и переживают перезапуск браузера.
+ */
+const CACHE_STORAGE_KEY = 'babel_boson_translation_cache_v1';
+const CACHE_MAX = 5000;
+let translationCache: Map<string, string> | null = null;
+let cacheLoadPromise: Promise<void> | null = null;
+let cacheSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function ensureCacheLoaded(): Promise<void> {
+  if (translationCache) return;
+  if (!cacheLoadPromise) {
+    cacheLoadPromise = (async () => {
+      try {
+        const stored = await browser.storage.local.get(CACHE_STORAGE_KEY);
+        const raw = stored[CACHE_STORAGE_KEY] as Record<string, string> | undefined;
+        translationCache = new Map(raw ? Object.entries(raw) : []);
+      } catch {
+        translationCache = new Map();
+      }
+    })();
+  }
+  await cacheLoadPromise;
+}
+
+function scheduleCacheSave(): void {
+  if (cacheSaveTimer) clearTimeout(cacheSaveTimer);
+  cacheSaveTimer = setTimeout(() => {
+    cacheSaveTimer = undefined;
+    if (!translationCache) return;
+    void browser.storage.local
+      .set({ [CACHE_STORAGE_KEY]: Object.fromEntries(translationCache) })
+      .catch(() => undefined);
+  }, 800);
+}
 
 function cacheGet(key: string): string | undefined {
+  if (!translationCache) return undefined;
   const v = translationCache.get(key);
   if (v !== undefined) {
     translationCache.delete(key);
@@ -22,11 +59,26 @@ function cacheGet(key: string): string | undefined {
   return v;
 }
 function cacheSet(key: string, value: string): void {
+  if (!translationCache) return;
   translationCache.set(key, value);
-  if (translationCache.size > CACHE_MAX) {
+  while (translationCache.size > CACHE_MAX) {
     translationCache.delete(translationCache.keys().next().value as string);
   }
+  scheduleCacheSave();
 }
+
+async function clearTranslationCache(): Promise<void> {
+  await ensureCacheLoaded();
+  translationCache?.clear();
+  if (cacheSaveTimer) {
+    clearTimeout(cacheSaveTimer);
+    cacheSaveTimer = undefined;
+  }
+  await browser.storage.local.remove(CACHE_STORAGE_KEY).catch(() => undefined);
+}
+
+/** Одинаковые батчи, уже летящие к провайдеру, не запускаются второй раз */
+const inFlightBatches = new Map<string, Promise<TranslateBatchResponse>>();
 
 async function resolveCachePrefix(settings: ExtensionSettings, provider: TranslationProvider): Promise<string> {
   let modelKey = getModelKeyForSettings(settings);
@@ -44,7 +96,25 @@ async function handleTranslateBatch(
   req: Extract<RuntimeRequest, { type: 'TRANSLATE_BATCH' }>,
   signal: AbortSignal,
 ): Promise<TranslateBatchResponse> {
+  // Дедуп в полёте: тот же набор фрагментов тем же провайдером уже переводится
+  const flightKey = `${req.settings.provider}:${req.items.map((i) => hashText(i.text)).join(',')}`;
+  const existing = inFlightBatches.get(flightKey);
+  if (existing) return existing;
+  const promise = handleTranslateBatchInner(req, signal);
+  inFlightBatches.set(flightKey, promise);
   try {
+    return await promise;
+  } finally {
+    inFlightBatches.delete(flightKey);
+  }
+}
+
+async function handleTranslateBatchInner(
+  req: Extract<RuntimeRequest, { type: 'TRANSLATE_BATCH' }>,
+  signal: AbortSignal,
+): Promise<TranslateBatchResponse> {
+  try {
+    await ensureCacheLoaded();
     const provider = createProvider(req.settings);
     const prefix = await resolveCachePrefix(req.settings, provider);
 
@@ -216,8 +286,7 @@ export default defineBackground({
         case 'HEALTH_CHECK':
           return handleHealthCheck(req);
         case 'CLEAR_TRANSLATION_CACHE':
-          translationCache.clear();
-          return Promise.resolve({ ok: true });
+          return clearTranslationCache().then(() => ({ ok: true }));
         case 'OPEN_OPTIONS_PAGE':
           return browser.runtime.openOptionsPage().then(() => ({ ok: true })).catch(() => ({ ok: false }));
         case 'PING':
